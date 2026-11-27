@@ -1,7 +1,7 @@
 # One Nagare native host per connection on nagare-host.socket: the host speaks
 # native messaging on stdin/stdout, here wired to the connection.
 [Unit]
-Description=Nagare native host for Opera Flatpak
+Description=Nagare native host for Flatpak browsers
 # Connections that end badly do not pile up as failed units; the log stays in the journal.
 CollectMode=inactive-or-failed
 

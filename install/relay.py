@@ -1,10 +1,10 @@
 #!/usr/bin/python3
-"""Native messaging relay for Opera Flatpak.
+"""Native messaging relay for Flatpak browsers.
 
-Opera runs this script inside its sandbox, where yt-dlp and ffmpeg are out of
-reach. It copies bytes between the browser's stdin/stdout and nagare.sock,
-which the nagare-host.socket user unit serves from outside the sandbox.
-Standard library only: it runs on the Flatpak runtime's Python.
+The browser runs this script inside its sandbox, where yt-dlp and ffmpeg are
+out of reach. It copies bytes between the browser's stdin/stdout and the
+nagare.sock next to it, which the nagare-host.socket user unit serves from
+outside the sandbox. Standard library only: it runs on the Flatpak runtime's Python.
 """
 
 import functools

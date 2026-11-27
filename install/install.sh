@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Installs Nagare's local component (the native host) for Opera, native and/or
-# Flatpak. Re-running it updates the installation in place. It never uses sudo.
+# Installs Nagare's local component (the native host) for Opera, Chrome, Edge,
+# Brave and Firefox, native and/or Flatpak. Re-running it updates the
+# installation in place. It never uses sudo.
 #
 # Development aid: NAGARE_SKIP_SYSTEM=1 prints the systemctl and flatpak commands
 # that change the system instead of running them, so the script can be tried
@@ -8,64 +9,34 @@
 set -euo pipefail
 
 REPO_DIR=$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")
-HOST_NAME=com.nagare.host
-FLATPAK_APP=com.opera.Opera
-
-CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}
-DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
-DATA_DIR=$DATA_HOME/nagare
-HOST_DIR=$DATA_DIR/host
-BIN_DIR=$DATA_DIR/bin
-CONFIG_FILE=$CONFIG_HOME/nagare/host.json
-UNIT_DIR=$CONFIG_HOME/systemd/user
-FLATPAK_HOME=$HOME/.var/app/$FLATPAK_APP
-RELAY_DIR=$FLATPAK_HOME/data/nagare
-EXTENSION_DIR=$REPO_DIR/extension
-
-# Browser profiles whose NativeMessagingHosts folder Opera may read. Some Opera
-# builds read Chrome's: harmless, the manifest only authorizes Nagare's ID.
-NATIVE_PROFILES=(
-  "$CONFIG_HOME/opera" "$CONFIG_HOME/opera-beta" "$CONFIG_HOME/opera-developer"
-  "$CONFIG_HOME/google-chrome"
-)
-# Opera Flatpak sees XDG_CONFIG_HOME as ~/.var/app/com.opera.Opera/config.
-FLATPAK_PROFILES=("$FLATPAK_HOME/config/opera" "$FLATPAK_HOME/config/google-chrome")
+# shellcheck source=install/common.sh
+source "$REPO_DIR/install/common.sh"
 
 YTDLP_RELEASE=https://github.com/yt-dlp/yt-dlp/releases/latest/download
 DENO_RELEASE=https://github.com/denoland/deno/releases/latest/download
 DENO_ARCHIVE=deno-x86_64-unknown-linux-gnu.zip
 
+BROWSER_REQUEST=
 TARGET=auto
 ASSUME_YES=0
 FETCH_TOOLS=1
 
 usage() {
   cat <<'EOF'
-Uso: install/install.sh [--target auto|native|flatpak|all] [--yes] [--no-deps]
+Uso: install/install.sh [--browser B] [--target T] [--yes] [--no-deps]
 
-Installa il componente locale di Nagare per Opera. Rieseguirlo aggiorna
-l'installazione.
+Installa il componente locale di Nagare. Rieseguirlo aggiorna l'installazione.
 
-  --target T   auto (predefinito: rileva Opera), native, flatpak oppure all
+  --browser B  opera, chrome, edge, brave, firefox, all oppure auto (i browser
+               installati); più valori separati da virgole. Predefinito: il
+               browser del pacchetto (install/browser), altrimenti auto
+  --target T   per ogni browser: auto (predefinito: le versioni trovate),
+               native, flatpak oppure all
   --yes        risponde sì a ogni domanda
   --no-deps    non scarica yt-dlp né deno
   --help       mostra questo aiuto
 EOF
 }
-
-ok() { printf '✓ %s\n' "$1"; }
-warn() { printf '! %s\n' "$1" >&2; }
-
-# Prints the error, then any hint lines, and stops.
-die() {
-  printf '✗ %s\n' "$1" >&2
-  shift
-  if (($#)); then printf '  %s\n' "$@" >&2; fi
-  exit 1
-}
-
-# Shortens a path for display.
-tilde() { printf '%s' "${1/#"$HOME/"/"~/"}"; }
 
 # Asks a yes/no question that defaults to yes; --yes answers it without asking.
 confirm() {
@@ -75,17 +46,14 @@ confirm() {
   [[ -z $answer || $answer == [SsYy]* ]]
 }
 
-# Prints a command that changes the system exactly as a shell reads it, then runs it.
-system() {
-  printf '  $'
-  printf ' %q' "$@"
-  printf '\n'
-  if [[ ${NAGARE_SKIP_SYSTEM:-} != 1 ]]; then "$@"; fi
-}
-
 parse_args() {
   while (($#)); do
     case $1 in
+      --browser)
+        (($# > 1)) || die "--browser richiede un valore: opera, chrome, edge, brave, firefox, all o auto."
+        BROWSER_REQUEST+=${BROWSER_REQUEST:+,}$2
+        shift
+        ;;
       --target)
         (($# > 1)) || die "--target richiede un valore: auto, native, flatpak o all."
         TARGET=$2
@@ -130,37 +98,92 @@ check_ffmpeg() {
   ok "ffprobe: $(find_tool ffprobe)"
 }
 
-read_extension_id() {
-  EXTENSION_ID=$(python3 -I "$REPO_DIR/tools/extension-id.py" "$EXTENSION_DIR/manifest.json")
-  ok "ID dell'estensione: $EXTENSION_ID"
-}
-
-has_native_opera() {
-  local channel
-  for channel in opera opera-beta opera-developer; do
-    if command -v "$channel" >/dev/null || [[ -d $CONFIG_HOME/$channel ]]; then return 0; fi
+# The has_* checks read the browser_info of the current browser.
+has_native() {
+  local program marker
+  for program in "${BROWSER_COMMANDS[@]}"; do
+    if command -v "$program" >/dev/null; then return 0; fi
+  done
+  for marker in "${BROWSER_MARKERS[@]}"; do
+    if [[ -e $marker ]]; then return 0; fi
   done
   return 1
 }
 
-has_flatpak_opera() {
+has_flatpak() {
   command -v flatpak >/dev/null && flatpak info "$FLATPAK_APP" >/dev/null 2>&1
 }
 
+select_browsers() { # BROWSER...
+  local browser
+  for browser in "$@"; do
+    if [[ " ${SELECTED[*]} " != *" $browser "* ]]; then SELECTED+=("$browser"); fi
+  done
+}
+
+select_installed_browsers() {
+  local browser
+  for browser in "${BROWSERS[@]}"; do
+    browser_info "$browser"
+    if has_native || has_flatpak; then select_browsers "$browser"; fi
+  done
+}
+
+# Sets SELECTED from --browser, else from install/browser (bundles ship one), else
+# from the browsers installed.
+choose_browsers() {
+  local request=$BROWSER_REQUEST word words
+  if [[ -z $request && -f $REPO_DIR/install/browser ]]; then
+    read -r request <"$REPO_DIR/install/browser" || true
+  fi
+  IFS=', ' read -r -a words <<<"${request:-auto}"
+  SELECTED=()
+  for word in "${words[@]}"; do
+    case $word in
+      opera | chrome | edge | brave | firefox) select_browsers "$word" ;;
+      all) select_browsers "${BROWSERS[@]}" ;;
+      auto) select_installed_browsers ;;
+      *) die "Browser non valido: $word (usa opera, chrome, edge, brave, firefox, all o auto)." ;;
+    esac
+  done
+  ((${#SELECTED[@]})) \
+    || die "Nessun browser supportato trovato: indica quale con --browser (opera, chrome, edge, brave o firefox)."
+  ok "Browser: ${SELECTED[*]}"
+}
+
+# Sets TARGETS for the current browser: --target, or the versions installed.
 choose_targets() {
   case $TARGET in
     native | flatpak) TARGETS=("$TARGET") ;;
     all) TARGETS=(native flatpak) ;;
     auto)
       TARGETS=()
-      if has_native_opera; then TARGETS+=(native); fi
-      if has_flatpak_opera; then TARGETS+=(flatpak); fi
+      if has_native; then TARGETS+=(native); fi
+      if has_flatpak; then TARGETS+=(flatpak); fi
       if ((${#TARGETS[@]} == 0)); then
         TARGETS=(native flatpak)
-        warn "Opera non trovato: preparo sia Opera nativo sia Opera Flatpak."
+        warn "$BROWSER_LABEL non trovato: preparo sia la versione nativa sia quella Flatpak."
       fi
       ;;
   esac
+}
+
+extension_id() { # [--gecko]
+  python3 -I "$REPO_DIR/tools/extension-id.py" "$@" "$EXTENSION_DIR/manifest.json"
+}
+
+# Firefox has its own ID; the Chromium browsers share the one fixed by the key.
+read_extension_ids() {
+  local browser
+  for browser in "${SELECTED[@]}"; do
+    if [[ $browser == firefox ]]; then
+      GECKO_ID=$(extension_id --gecko) || die "Questa estensione non è per Firefox: usa il pacchetto per Firefox."
+    else
+      CHROMIUM_ID=$(extension_id) || die "Questa estensione è quella per Firefox: per $browser usa il suo pacchetto."
+    fi
+  done
+  if [[ -n ${CHROMIUM_ID:-} ]]; then ok "ID dell'estensione per Chromium: $CHROMIUM_ID"; fi
+  if [[ -n ${GECKO_ID:-} ]]; then ok "ID dell'estensione per Firefox: $GECKO_ID"; fi
 }
 
 # Asks whether to fetch a missing tool; --no-deps declines without asking.
@@ -286,46 +309,89 @@ EOF
   ok "Configurazione: $(tilde "$CONFIG_FILE")"
 }
 
-# Prints the manifest that lets only Nagare's extension start HOST_PATH.
-host_manifest() { # HOST_PATH
-  python3 -I - "$HOST_NAME" "$1" "$EXTENSION_ID" <<'EOF'
+# Prints the manifest that lets only Nagare's extension start HOST_PATH from BROWSER.
+host_manifest() { # HOST_PATH BROWSER
+  python3 -I - "$HOST_NAME" "$1" "$2" "${CHROMIUM_ID:-}" "${GECKO_ID:-}" <<'EOF'
 import json
 import sys
 
-name, path, extension_id = sys.argv[1:]
-print(json.dumps({
+name, path, browser, chromium_id, gecko_id = sys.argv[1:]
+manifest = {
     "name": name,
     "description": "Nagare: download e conversioni con yt-dlp e ffmpeg",
     "path": path,
     "type": "stdio",
-    "allowed_origins": [f"chrome-extension://{extension_id}/"],
-}, indent=2))
+}
+# Firefox names extensions by ID, Chromium browsers by origin.
+if browser == "firefox":
+    manifest["allowed_extensions"] = [gecko_id]
+else:
+    manifest["allowed_origins"] = [f"chrome-extension://{chromium_id}/"]
+print(json.dumps(manifest, indent=2))
 EOF
 }
 
-write_manifests() { # HOST_PATH PROFILE...
-  local manifest=$WORK_DIR/$HOST_NAME.json profile
-  host_manifest "$1" >"$manifest"
-  shift
-  for profile in "$@"; do
-    # A profile Opera has not created yet gets the mode Opera would give it.
-    mkdir -p -m 0700 "$profile"
-    mkdir -p "$profile/NativeMessagingHosts"
-    install -m 0644 "$manifest" "$profile/NativeMessagingHosts/$HOST_NAME.json"
-    ok "Manifest: $(tilde "$profile")/NativeMessagingHosts/$HOST_NAME.json"
+write_manifests() { # HOST_PATH BROWSER FOLDER...
+  local manifest=$WORK_DIR/$HOST_NAME.json dir
+  host_manifest "$1" "$2" >"$manifest"
+  shift 2
+  for dir in "$@"; do
+    # A profile the browser has not created yet gets the mode the browser would give it.
+    mkdir -p -m 0700 "${dir%/*}"
+    mkdir -p "$dir"
+    install -m 0644 "$manifest" "$dir/$HOST_NAME.json"
+    ok "Manifest: $(tilde "$dir")/$HOST_NAME.json"
   done
 }
 
-install_native() {
-  write_manifests "$HOST_DIR/nagare-host" "${NATIVE_PROFILES[@]}"
+# The relay runs inside the browser's sandbox, next to the socket systemd creates for it.
+install_relay() { # RELAY_DIR
+  mkdir -p "$1"
+  chmod 0700 "$1"
+  install -m 0755 "$REPO_DIR/install/relay.py" "$1/relay.py"
+  ok "Relay: $(tilde "$1")/relay.py"
 }
 
-# The relay runs inside the sandbox, next to the socket systemd creates for it.
-install_relay() {
-  mkdir -p "$RELAY_DIR"
-  chmod 0700 "$RELAY_DIR"
-  install -m 0755 "$REPO_DIR/install/relay.py" "$RELAY_DIR/relay.py"
-  ok "Relay: $(tilde "$RELAY_DIR")/relay.py"
+# "Load unpacked" needs read access to the extension, which lives outside the sandbox.
+grant_extension_access() {
+  command -v flatpak >/dev/null || return 0
+  if confirm "Consento a $BROWSER_LABEL Flatpak di leggere $EXTENSION_DIR (sola lettura)?"; then
+    system flatpak override --user "--filesystem=$EXTENSION_DIR:ro" "$FLATPAK_APP"
+    ok "$BROWSER_LABEL Flatpak può leggere l'estensione (dal prossimo avvio del browser)"
+  fi
+}
+
+configure_flatpak() { # BROWSER
+  local relay
+  # systemd refuses these characters in an executable path, however they are escaped.
+  [[ $HOST_DIR != *[\"\'\\[:cntrl:]]* ]] \
+    || die "$BROWSER_LABEL Flatpak: systemd non accetta virgolette, apostrofi o barre rovesciate nel percorso $HOST_DIR."
+  relay=$(relay_dir "$FLATPAK_APP")
+  install_relay "$relay"
+  write_manifests "$relay/relay.py" "$1" "${FLATPAK_HOST_DIRS[@]}"
+  grant_extension_access
+  if [[ $1 == firefox ]]; then warn "Firefox Flatpak è sperimentale: questa configurazione non è ancora stata provata."; fi
+}
+
+configure_browser() { # BROWSER
+  local target
+  browser_info "$1"
+  choose_targets
+  for target in "${TARGETS[@]}"; do
+    case $target in
+      native) write_manifests "$HOST_DIR/nagare-host" "$1" "${NATIVE_HOST_DIRS[@]}" ;;
+      flatpak) configure_flatpak "$1" ;;
+    esac
+  done
+}
+
+# Flatpak browsers configured by this run or an earlier one: those with a relay.
+configured_flatpak_apps() {
+  local browser
+  for browser in "${BROWSERS[@]}"; do
+    browser_info "$browser"
+    if [[ -f $(relay_dir "$FLATPAK_APP")/relay.py ]]; then printf '%s\n' "$FLATPAK_APP"; fi
+  done
 }
 
 # Quotes a value for a systemd unit line: the quotes keep spaces, \ and " are
@@ -334,6 +400,22 @@ unit_quote() { # VALUE
   local value=${1//\\/\\\\}
   value=${value//\"/\\\"}
   printf '"%s"' "${value//\%/%%}"
+}
+
+# Copies the socket unit with one ListenStream= line per Flatpak app. %h is the
+# home of the user manager, where relay_dir() points as well.
+write_socket_unit() { # FLATPAK_APP...
+  local line app
+  while IFS= read -r line; do
+    if [[ $line != ListenStream=* ]]; then
+      printf '%s\n' "$line"
+      continue
+    fi
+    for app in "$@"; do
+      printf 'ListenStream=%%h/.var/app/%s/data/nagare/nagare.sock\n' "$app"
+    done
+  done <"$REPO_DIR/install/systemd/nagare-host.socket" >"$UNIT_DIR/nagare-host.socket"
+  chmod 0644 "$UNIT_DIR/nagare-host.socket"
 }
 
 # Copies the service unit with ExecStart and the XDG folders of this installation.
@@ -351,55 +433,50 @@ write_service_unit() {
   chmod 0644 "$UNIT_DIR/nagare-host@.service"
 }
 
+# One socket unit listens for every Flatpak browser configured so far.
 install_units() {
+  local apps
+  mapfile -t apps < <(configured_flatpak_apps)
+  ((${#apps[@]})) || return 0
   mkdir -p "$UNIT_DIR"
-  install -m 0644 "$REPO_DIR/install/systemd/nagare-host.socket" "$UNIT_DIR/"
+  write_socket_unit "${apps[@]}"
   write_service_unit
   system systemctl --user daemon-reload
   system systemctl --user --quiet enable nagare-host.socket
   # restart, not start: a socket that is already listening picks up changed units.
   system systemctl --user restart nagare-host.socket
-  ok "systemd: nagare-host.socket in ascolto"
-}
-
-# "Load unpacked" needs read access to the extension, which lives outside the sandbox.
-grant_extension_access() {
-  command -v flatpak >/dev/null || return 0
-  if confirm "Consento a Opera Flatpak di leggere $EXTENSION_DIR (sola lettura)?"; then
-    system flatpak override --user "--filesystem=$EXTENSION_DIR:ro" "$FLATPAK_APP"
-    ok "Opera Flatpak può leggere l'estensione (vale dal prossimo avvio di Opera)"
-  fi
-}
-
-install_flatpak() {
-  # systemd refuses these characters in an executable path, however they are escaped.
-  [[ $HOST_DIR != *[\"\'\\[:cntrl:]]* ]] \
-    || die "Opera Flatpak: systemd non accetta virgolette, apostrofi o barre rovesciate nel percorso $HOST_DIR."
-  install_relay
-  write_manifests "$RELAY_DIR/relay.py" "${FLATPAK_PROFILES[@]}"
-  install_units
-  grant_extension_access
+  ok "systemd: nagare-host.socket in ascolto per ${apps[*]}"
 }
 
 print_next_steps() {
-  cat <<EOF
-
-Fatto. Ora carica l'estensione in Opera:
-  1. apri opera://extensions
-  2. attiva «Modalità sviluppatore»
-  3. scegli «Carica estensione decompressa» e seleziona $EXTENSION_DIR
-EOF
+  local browser
+  printf "\nFatto. Ora carica l'estensione:\n"
+  for browser in "${SELECTED[@]}"; do
+    browser_info "$browser"
+    if [[ $browser != firefox ]]; then
+      printf '  %-8s %s → modalità sviluppatore → carica %s come estensione decompressa\n' \
+        "$BROWSER_LABEL" "$BROWSER_PAGE" "$EXTENSION_DIR"
+    elif [[ -f $REPO_DIR/packaging/firefox/manifest.overlay.json ]]; then
+      # In the repository the manifest is the Chromium one; bundles ship Firefox's.
+      printf '  %-8s crea il pacchetto con «python3 tools/build-dist.py» e carica quello per Firefox da dist/ (vedi README)\n' \
+        "$BROWSER_LABEL"
+    else
+      printf '  %-8s %s → «Carica componente aggiuntivo temporaneo…» → %s/manifest.json\n' \
+        "$BROWSER_LABEL" "$BROWSER_PAGE" "$EXTENSION_DIR"
+      printf "  %-8s per tenerla anche dopo il riavvio installa l'XPI firmato (vedi LEGGIMI.md)\n" ""
+    fi
+  done
 }
 
 main() {
-  local target
+  local browser
   parse_args "$@"
   # Everything belongs to the user: root would leave files the user cannot update.
   ((EUID != 0)) || die "Esegui install.sh come utente normale, senza sudo."
   check_python
   check_ffmpeg
-  read_extension_id
-  choose_targets
+  choose_browsers
+  read_extension_ids
 
   mkdir -p "$DATA_DIR"
   WORK_DIR=$(mktemp -d "$DATA_DIR/.install.XXXXXX")
@@ -410,12 +487,8 @@ main() {
   ensure_tool deno "YouTube potrebbe non funzionare"
   install_host
   write_config
-  for target in "${TARGETS[@]}"; do
-    case $target in
-      native) install_native ;;
-      flatpak) install_flatpak ;;
-    esac
-  done
+  for browser in "${SELECTED[@]}"; do configure_browser "$browser"; done
+  install_units
   print_next_steps
 }
 

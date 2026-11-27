@@ -1,7 +1,9 @@
-# Socket for Opera Flatpak: install/relay.py connects to it from inside the
-# sandbox, and every connection starts its own nagare-host@.service.
+# Socket for Flatpak browsers: each browser's relay.py connects, from inside its
+# sandbox, to the nagare.sock next to it, and every connection starts its own
+# nagare-host@.service. install.sh writes one ListenStream= line like this one
+# for each Flatpak browser it has configured.
 [Unit]
-Description=Nagare native host socket for Opera Flatpak
+Description=Nagare native host socket for Flatpak browsers
 
 [Socket]
 ListenStream=%h/.var/app/com.opera.Opera/data/nagare/nagare.sock

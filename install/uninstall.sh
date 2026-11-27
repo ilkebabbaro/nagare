@@ -1,52 +1,25 @@
 #!/usr/bin/env bash
-# Removes everything install/install.sh created. Downloaded and converted media
-# stay where they are.
+# Removes everything install/install.sh created, for every browser. Downloaded
+# and converted media stay where they are.
 #
 # Development aid: NAGARE_SKIP_SYSTEM=1 prints the systemctl and flatpak commands
 # that change the system instead of running them (see install.sh).
 set -euo pipefail
 
 REPO_DIR=$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")
-HOST_NAME=com.nagare.host
-FLATPAK_APP=com.opera.Opera
-
-CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}
-DATA_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/nagare
-CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/nagare
-UNIT_DIR=$CONFIG_HOME/systemd/user
-FLATPAK_HOME=$HOME/.var/app/$FLATPAK_APP
-EXTENSION_DIR=$REPO_DIR/extension
-
-# Every profile install.sh may have written a manifest into, native and Flatpak.
-PROFILES=(
-  "$CONFIG_HOME/opera" "$CONFIG_HOME/opera-beta" "$CONFIG_HOME/opera-developer"
-  "$CONFIG_HOME/google-chrome"
-  "$FLATPAK_HOME/config/opera" "$FLATPAK_HOME/config/google-chrome"
-)
+# shellcheck source=install/common.sh
+source "$REPO_DIR/install/common.sh"
 
 usage() {
   cat <<'EOF'
 Uso: install/uninstall.sh
 
-Rimuove il componente locale di Nagare, i manifest, le unità systemd, gli
-strumenti privati e la configurazione. I file scaricati restano dove sono.
+Rimuove Nagare da tutti i browser: componente locale, manifest, relay, unità
+systemd, strumenti privati e configurazione. I file scaricati restano dove sono.
 EOF
 }
 
-ok() { printf '✓ %s\n' "$1"; }
-
-# Shortens a path for display.
-tilde() { printf '%s' "${1/#"$HOME/"/"~/"}"; }
-
-# Prints a command that changes the system exactly as a shell reads it, then runs it.
-system() {
-  printf '  $'
-  printf ' %q' "$@"
-  printf '\n'
-  if [[ ${NAGARE_SKIP_SYSTEM:-} != 1 ]]; then "$@"; fi
-}
-
-# Stopping the socket also removes nagare.sock (RemoveOnStop=yes).
+# Stopping the socket also removes every nagare.sock (RemoveOnStop=yes).
 remove_units() {
   [[ -e $UNIT_DIR/nagare-host.socket ]] || return 0
   system systemctl --user --quiet disable --now nagare-host.socket
@@ -55,15 +28,24 @@ remove_units() {
   ok "Unità systemd rimosse"
 }
 
-remove_manifests() {
-  local profile manifest
-  for profile in "${PROFILES[@]}"; do
-    manifest=$profile/NativeMessagingHosts/$HOST_NAME.json
-    if [[ -e $manifest ]]; then
-      rm -f "$manifest"
-      ok "Manifest rimosso: $(tilde "$manifest")"
+remove_manifests() { # FOLDER...
+  local dir
+  for dir in "$@"; do
+    if [[ -e $dir/$HOST_NAME.json ]]; then
+      rm -f "$dir/$HOST_NAME.json"
+      ok "Manifest rimosso: $(tilde "$dir")/$HOST_NAME.json"
     fi
   done
+}
+
+# The remove_* steps below read the browser_info of the current browser.
+remove_relay() {
+  local relay
+  relay=$(relay_dir "$FLATPAK_APP")
+  if [[ -e $relay ]]; then
+    rm -rf "$relay"
+    ok "Relay rimosso: $(tilde "$relay")"
+  fi
 }
 
 # Removes Nagare's own grant only; flatpak records it as a negated entry.
@@ -73,41 +55,59 @@ remove_extension_access() {
   overrides=$(flatpak override --user --show "$FLATPAK_APP" 2>/dev/null) || return 0
   [[ $overrides == *"$EXTENSION_DIR:ro"* ]] || return 0
   system flatpak override --user "--nofilesystem=$EXTENSION_DIR" "$FLATPAK_APP"
-  ok "Opera Flatpak non legge più $EXTENSION_DIR"
+  ok "$BROWSER_LABEL Flatpak non legge più $EXTENSION_DIR"
+}
+
+remove_browser() { # BROWSER
+  browser_info "$1"
+  remove_manifests "${NATIVE_HOST_DIRS[@]}" "${FLATPAK_HOST_DIRS[@]}"
+  remove_relay
+  remove_extension_access
 }
 
 remove_files() {
-  rm -rf "$DATA_DIR" "$CONFIG_HOME/nagare" "$CACHE_DIR" "$FLATPAK_HOME/data/nagare"
-  ok "Rimossi componente locale, relay, strumenti privati, configurazione e cache"
+  rm -rf "$DATA_DIR" "${CONFIG_FILE%/*}" "$CACHE_HOME/nagare"
+  ok "Rimossi componente locale, strumenti privati, configurazione e cache"
 }
 
-# Folders install.sh created where nothing else lives (a browser that never ran,
-# no other Flatpak app or user unit) are now empty: drop them. rmdir refuses
+# Removes FOLDER and then each parent left empty, up to HOME. rmdir refuses
 # anything that still has content.
-remove_empty_dirs() {
-  local profile
-  for profile in "${PROFILES[@]}"; do
-    rmdir "$profile/NativeMessagingHosts" "$profile" 2>/dev/null || true
+prune_empty() { # FOLDER
+  local dir=$1
+  while [[ $dir == "$HOME"/* ]]; do
+    if [[ -d $dir ]]; then rmdir "$dir" 2>/dev/null || return 0; fi
+    dir=${dir%/*}
   done
-  rmdir "$FLATPAK_HOME/config" "$FLATPAK_HOME/data" "$FLATPAK_HOME" "$HOME/.var/app" "$HOME/.var" \
-    "$UNIT_DIR" "${UNIT_DIR%/*}" 2>/dev/null || true
+}
+
+# install.sh creates folders for browsers that may never have run: drop the ones
+# now empty.
+prune_folders() {
+  local browser dir
+  for browser in "${BROWSERS[@]}"; do
+    browser_info "$browser"
+    for dir in "${NATIVE_HOST_DIRS[@]}" "${FLATPAK_HOST_DIRS[@]}" "$(relay_dir "$FLATPAK_APP")"; do
+      prune_empty "$dir"
+    done
+  done
+  prune_empty "$UNIT_DIR"
 }
 
 main() {
+  local browser
   case ${1:-} in
     "") ;;
     --help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
   remove_units
-  remove_manifests
-  remove_extension_access
+  for browser in "${BROWSERS[@]}"; do remove_browser "$browser"; done
   remove_files
-  remove_empty_dirs
+  prune_folders
   cat <<'EOF'
 
-Nagare è stato rimosso; i file scaricati e convertiti restano dove sono.
-Togli anche l'estensione da opera://extensions.
+Nagare è stato rimosso da tutti i browser; i file scaricati e convertiti restano dove sono.
+Togli anche l'estensione dalla pagina delle estensioni di ogni browser.
 EOF
 }
 

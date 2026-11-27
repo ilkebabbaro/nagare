@@ -6,7 +6,10 @@ Description=Nagare native host for Opera Flatpak
 CollectMode=inactive-or-failed
 
 [Service]
+# install.sh rewrites these two lines with the folders it installed into: the
+# user manager may not know a custom XDG_CONFIG_HOME or XDG_DATA_HOME.
 ExecStart=%h/.local/share/nagare/host/nagare-host
+Environment=XDG_CONFIG_HOME=%h/.config XDG_DATA_HOME=%h/.local/share
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal

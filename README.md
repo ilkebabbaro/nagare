@@ -165,20 +165,32 @@ componente locale. Con Opera Flatpak in mezzo c'è il relay: stdin/stdout ⇄ so
 - **Niente codice remoto**: CSP rigida e nessun `eval` nelle pagine dell'estensione.
 - **Componente locale difensivo**: valida ogni messaggio, accetta solo URL `https` di YouTube e
   Instagram, non usa mai la shell e non sovrascrive file.
-- **Installazione**: niente `sudo`, download solo in HTTPS con verifica SHA-256. Il manifest
-  autorizza solo l'ID di Nagare. Il socket per Flatpak è accessibile solo al tuo utente (`0600` in
-  una cartella `0700`) e il servizio systemd gira con `NoNewPrivileges` e altre restrizioni.
+- **yt-dlp e deno**: l'installer li scarica dalle release ufficiali su GitHub, solo in HTTPS. Lo
+  SHA-256 protegge da un trasferimento corrotto o manomesso, non da una release ufficiale
+  compromessa: è la stessa fiducia di qualunque installazione di yt-dlp, anche aggiornandolo con
+  `yt-dlp -U`.
+- **JavaScript di YouTube**: yt-dlp lo esegue solo in un runtime isolato, deno oppure node con
+  `--permission`; bun e quickjs non vengono usati.
+- **Installazione**: niente `sudo`. Il manifest autorizza solo l'ID di Nagare. Il socket per Flatpak
+  è accessibile solo al tuo utente (`0600` in una cartella `0700`) e il servizio systemd gira con
+  `NoNewPrivileges` e altre restrizioni.
 
 ## Risoluzione dei problemi
 
 - **«Componente locale non installato»**: esegui `./install/install.sh` e riapri il popup.
 - **«Componente locale non autorizzato»**: l'ID in `opera://extensions` non è quello nel manifest.
   Carica la cartella `extension` del progetto, senza modificarne la chiave, e riesegui l'installer.
+- **«Componente locale da aggiornare»**: estensione e componente locale non sono allineati, di
+  solito perché il progetto è stato aggiornato senza rieseguire l'installer. Esegui di nuovo
+  `./install/install.sh`.
 - **«Componente locale non raggiungibile»** con Opera Flatpak: controlla il socket con
   `systemctl --user status nagare-host.socket` e, se non è attivo, riesegui l'installer.
-- **«Questo contenuto richiede l'accesso»** (`LOGIN_REQUIRED`): per Instagram accedi a instagram.com
-  in Opera e concedi **Consenti accesso**. Su YouTube capita con video soggetti a limiti d'età o con
-  la verifica anti-bot: Nagare non usa mai i cookie per YouTube, quindi questi video non si scaricano.
+- **«Instagram richiede l'accesso: accedi a Instagram in Opera e scegli «Consenti accesso» in
+  Nagare.»**: accedi a instagram.com in Opera, poi nel popup scegli **Consenti accesso** e conferma
+  i due permessi.
+- **YouTube chiede l'accesso** (video con limite d'età o verifica anti-bot): Nagare non usa mai i
+  cookie per YouTube, quindi i video con limite d'età non si scaricano; dopo una verifica anti-bot
+  riprova più tardi.
 - **Errori o formati mancanti su YouTube**: aggiorna yt-dlp (vedi sopra) e verifica che il popup non
   segnali l'assenza di un runtime JavaScript.
 - **Log**:

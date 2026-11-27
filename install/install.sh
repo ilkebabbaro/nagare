@@ -12,7 +12,8 @@ HOST_NAME=com.nagare.host
 FLATPAK_APP=com.opera.Opera
 
 CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}
-DATA_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/nagare
+DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
+DATA_DIR=$DATA_HOME/nagare
 HOST_DIR=$DATA_DIR/host
 BIN_DIR=$DATA_DIR/bin
 CONFIG_FILE=$CONFIG_HOME/nagare/host.json
@@ -174,7 +175,8 @@ fetch() { # URL FILE
 
 verify_sha256() { # FILE EXPECTED_DIGEST
   local actual
-  actual=$(sha256sum "$1")
+  # Through stdin: sha256sum escapes the output line of a file name with a backslash.
+  actual=$(sha256sum <"$1")
   [[ ${2,,} == "${actual%% *}" ]] || die "${1##*/}: SHA-256 diverso da quello della release, file scartato."
 }
 
@@ -326,10 +328,33 @@ install_relay() {
   ok "Relay: $(tilde "$RELAY_DIR")/relay.py"
 }
 
+# Quotes a value for a systemd unit line: the quotes keep spaces, \ and " are
+# escaped, and %% stops a % from starting a specifier.
+unit_quote() { # VALUE
+  local value=${1//\\/\\\\}
+  value=${value//\"/\\\"}
+  printf '"%s"' "${value//\%/%%}"
+}
+
+# Copies the service unit with ExecStart and the XDG folders of this installation.
+write_service_unit() {
+  local line
+  while IFS= read -r line; do
+    case $line in
+      ExecStart=*) line="ExecStart=$(unit_quote "$HOST_DIR/nagare-host")" ;;
+      Environment=*)
+        line="Environment=$(unit_quote "XDG_CONFIG_HOME=$CONFIG_HOME") $(unit_quote "XDG_DATA_HOME=$DATA_HOME")"
+        ;;
+    esac
+    printf '%s\n' "$line"
+  done <"$REPO_DIR/install/systemd/nagare-host@.service" >"$UNIT_DIR/nagare-host@.service"
+  chmod 0644 "$UNIT_DIR/nagare-host@.service"
+}
+
 install_units() {
   mkdir -p "$UNIT_DIR"
-  install -m 0644 "$REPO_DIR/install/systemd/nagare-host.socket" \
-    "$REPO_DIR/install/systemd/nagare-host@.service" "$UNIT_DIR/"
+  install -m 0644 "$REPO_DIR/install/systemd/nagare-host.socket" "$UNIT_DIR/"
+  write_service_unit
   system systemctl --user daemon-reload
   system systemctl --user --quiet enable nagare-host.socket
   # restart, not start: a socket that is already listening picks up changed units.
@@ -347,6 +372,9 @@ grant_extension_access() {
 }
 
 install_flatpak() {
+  # systemd refuses these characters in an executable path, however they are escaped.
+  [[ $HOST_DIR != *[\"\'\\[:cntrl:]]* ]] \
+    || die "Opera Flatpak: systemd non accetta virgolette, apostrofi o barre rovesciate nel percorso $HOST_DIR."
   install_relay
   write_manifests "$RELAY_DIR/relay.py" "${FLATPAK_PROFILES[@]}"
   install_units

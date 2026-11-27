@@ -176,7 +176,10 @@ python3 tools/build-dist.py
 crea in `dist/` (escluso da git) un archivio per browser, `nagare-<versione>-<browser>.tar.gz`, con
 l'estensione pronta per quel browser, il componente locale, l'installer e un `LEGGIMI.md` con le
 istruzioni brevi. Il pacchetto di Firefox contiene anche `nagare-<versione>-firefox.xpi`, da firmare
-su AMO come descritto sopra.
+su AMO come descritto sopra. Con `--browser chrome --browser brave` si costruiscono solo alcuni
+pacchetti, con `--out <cartella>` si sceglie dove scriverli. Gli archivi sono riproducibili: la
+stessa versione dà gli stessi byte (`SOURCE_DATE_EPOCH` imposta la data dei file, altrimenti
+1° gennaio 1980).
 
 Chi riceve un archivio:
 

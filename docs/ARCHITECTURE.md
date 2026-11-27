@@ -55,6 +55,13 @@ L'host è identico nei due casi: legge e scrive frame native messaging su stdin/
   di YouTube e Instagram; non usa mai la shell (argomenti come lista, `--` prima dell'URL); file
   temporanei in directory private `0700`; non sovrascrive mai file esistenti; su annullamento
   termina l'intero gruppo di processi; i messaggi in uscita restano sotto 1 MiB.
+- **Cartella di destinazione non fidata**: `~/Scaricati/Nagare` può essere scritta anche da altre
+  app (per esempio i browser Flatpak con `xdg-download`), quindi yt-dlp e ffmpeg lavorano solo
+  nella cartella privata del job. Il risultato finito viene pubblicato con un nome riservato in
+  modo esclusivo e mai seguendo link simbolici; l'output di ffmpeg ha un limite di dimensione pari
+  allo spazio libero.
+- **Runtime JavaScript solo con sandbox**: a yt-dlp si passa `deno` o `node`, che yt-dlp esegue
+  con i permessi ristretti; `bun` e `quickjs` non sono usati perché girerebbero senza sandbox.
 - **Cookie Instagram**: letti solo con permesso esplicito, inviati solo all'host locale, scritti in
   un file temporaneo `0600` cancellato a fine operazione, mai registrati nei log. Mai usati per
   YouTube.
@@ -172,7 +179,7 @@ class Tool:
 
 @dataclass(frozen=True)
 class JsRuntime:
-    name: str                                            # "deno" | "node" | "quickjs" | "bun"
+    name: str                                            # "deno" | "node" (gli unici con sandbox in yt-dlp)
     path: str
 
 @dataclass(frozen=True)

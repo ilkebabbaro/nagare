@@ -22,7 +22,7 @@ _ERROR_RULES = tuple((re.compile(pattern, re.IGNORECASE), code, message) for pat
     (r"no video in this post|no video formats found", UNAVAILABLE, "Qui non c'è nessun video da scaricare."),
     (r"requested format is not available", None, "Nessun formato scaricabile: aggiorna yt-dlp e riprova."),
     (r"try again later|http error 429", None, "Troppe richieste: riprova più tardi."),
-    (r"video unavailable|is not available|has been removed|has been terminated", UNAVAILABLE,
+    (r"video (?:is )?unavailable|is not available|has been removed|has been terminated", UNAVAILABLE,
      "Contenuto rimosso o non disponibile."),
     (r"unsupported url", UNSUPPORTED_URL, SINGLE_MEDIA_MESSAGE),
     (r"http error 403", DOWNLOAD_FAILED, "Il server ha rifiutato il download: aggiorna yt-dlp e riprova."),

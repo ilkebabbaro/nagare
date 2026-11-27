@@ -40,6 +40,8 @@ class ErrorTest(unittest.TestCase):
             "ERROR: [youtube] jNQXAC9IVRw: Private video. Sign in if you've been granted access to this "
             "video. Use --cookies-from-browser or --cookies for the authentication.",
             "ERROR: [youtube] jNQXAC9IVRw: Video unavailable. This video has been removed by the uploader",
+            # Wording yt-dlp 2026.11 prints for an id that does not exist (seen in the end-to-end run).
+            "ERROR: [youtube] aaaaaaaaaaa: This video is unavailable",
             "ERROR: [youtube] jNQXAC9IVRw: Video unavailable. This video is no longer available because "
             "the YouTube account associated with this video has been terminated.",
             "ERROR: [youtube] jNQXAC9IVRw: Join this channel to get access to members-only content like "

@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Nagare",
+  "description": "Scarica video e audio da YouTube e Instagram e converte i tuoi file.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu1ru+6Jp9Jncbg7utGwzcmKg6EjOeINiA7lQBwU+93nuZrj2x2WrVGavUe06RMgX3lmta4XVowFNss1x4CuoBjTu+DbbgDy6YdjQG24GMQoRFc+28J2CTj643qChvk+bdDaAgo3l6qIujmYyh3HDtvFtWINOgqV2yHR2qUIufguzq+xL1OTO4DzzkbU9QDO8/zc8RtJs+dbka4enCCaQWG6TPyfvaHOwd5ONqpP3knE7nivITTJbSHWKWZq5grFk7UelGzhERtI0rXgUTTBJxOUrOjGWGFYCYojvfILcd3mqecx1zVIp0pqimlUeTDdOIfW61qhuVGtQ9HNlyGH2FwIDAQAB",
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "Nagare",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": ["nativeMessaging", "storage", "activeTab"],
+  "optional_permissions": ["cookies"],
+  "optional_host_permissions": ["https://*.instagram.com/*"],
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://i.ytimg.com https://*.cdninstagram.com https://*.fbcdn.net; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  }
+}

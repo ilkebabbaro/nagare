@@ -183,6 +183,9 @@ class Tools:
     js_runtime: JsRuntime | None
     def require(self, name: str) -> Tool                 # HostError("TOOL_MISSING", ...) con indicazioni chiare
 
+def is_private(tool: Tool, config: Config) -> bool       # copia privata in data_dir/bin, aggiornabile
+def read_version(path: str) -> str | None                # versione dichiarata dal programma, con timeout breve
+
 # proc.py
 def spawn(args: Sequence[str], *, cwd: Path | None = None) -> subprocess.Popen[bytes]
     # stdin=DEVNULL, stdout/stderr=PIPE, start_new_session=True, close_fds=True, mai shell
@@ -234,8 +237,9 @@ Regole:
 
 - `JobManager.create` emette subito lo snapshot iniziale, così un job in coda è visibile prima di
   partire.
-- `Job.update` emette subito l'evento se cambiano `status`, `stage`, `detail`, `file` o `title`;
-  altrimenti al massimo ogni 250 ms. Lo stato finale viene sempre emesso.
+- `Job.update` emette subito l'evento se cambiano `stage`, `detail`, `file` o `title`; altrimenti al
+  massimo ogni 250 ms. Lo `status` lo cambia solo il `JobManager`, che emette sempre: anche lo stato
+  finale arriva di sicuro.
 - Un lavoro finisce con successo semplicemente ritornando; prima imposta `job.data["path"]` e
   `job.update(file=<solo il nome>)`.
 - `convert.chunk` viene eseguito in ordine sul thread di lettura (è veloce e non può riordinarsi);

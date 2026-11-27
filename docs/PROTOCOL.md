@@ -26,11 +26,16 @@ esattamente una risposta.
 | `convert.commit` | host | `{ jobId }` | `{}` |
 | `job.cancel` | host | `{ jobId }` | `{}` |
 | `jobs.clear` | service worker | `{}` | `{}` |
-| `folder.open` | host | `{ jobId? }` | `{}` |
+| `folder.open` | host | `{ file? }` | `{}` |
 | `tools.update` | host | `{}` | `{ version }` |
 
 `host.hello` lo invia solo il service worker. `cookies` non arriva mai dalla UI: lo aggiunge il
 service worker, solo per URL Instagram e solo se il permesso opzionale è stato concesso.
+
+`folder.open`: `file` è il nome di un file (solo il nome, come `Job.file`). Se esiste nella
+cartella di destinazione il gestore file lo mostra selezionato; altrimenti, o senza `file`, si apre
+la cartella. Il nome basta perché ogni risultato finisce in quella cartella, e continua a funzionare
+anche dopo che il service worker ha riavviato l'host.
 
 ### HostStatus (solo service worker)
 
@@ -39,7 +44,10 @@ service worker, solo per URL Instagram e solo se il permesso opzionale è stato 
 { "connected": false, "error": { "code": "HOST_MISSING", "message": "…" } }
 ```
 
-`host.status` risponde sempre `ok: true`: lo stato della connessione sta nel risultato.
+`host.status` risponde sempre `ok: true`: lo stato della connessione sta nel risultato. Se
+`hello.protocol` è diverso da `PROTOCOL_VERSION` di `protocol.js`, il risultato è
+`connected: false` con `HOST_OUTDATED`: l'estensione e il componente locale vanno riallineati
+rieseguendo l'installer.
 
 ### Hello
 
@@ -100,7 +108,7 @@ aggiornabile con `tools.update`.
 | Campo | Valori |
 |---|---|
 | `mode` | `video` · `audio` |
-| `height` | intero 144–4320, obbligatorio con `video`; se quell'altezza manca si scende alla migliore inferiore |
+| `height` | intero 144–7680 (per i video verticali è il lato lungo), obbligatorio con `video`; se quell'altezza manca si scende alla migliore inferiore |
 | `container` | `mp4` (predefinito, massima compatibilità: preferisce H.264 + AAC quando esistono a quell'altezza) · `mkv` (massima qualità, qualsiasi codec) |
 | `audioFormat` | `mp3` (predefinito) · `m4a` · `opus` · `flac` · `wav`, sempre alla qualità migliore |
 | `title` | facoltativo, al massimo 300 caratteri: titolo mostrato subito nel job |
@@ -113,8 +121,9 @@ aggiornabile con `tools.update`.
 2. `convert.chunk { jobId, offset, data }`: `data` è il base64 di al massimo `chunkSize` byte;
    `offset` deve coincidere con i byte già ricevuti. Il client invia un blocco alla volta e
    attende la risposta.
-3. `convert.commit { jobId }` richiede che siano arrivati esattamente `size` byte, poi avvia ffmpeg
-   (`stage: "convert"`).
+3. `convert.commit { jobId }` richiede che siano arrivati esattamente `size` byte. Il job torna
+   `queued` con `stage: "convert"` finché l'unico posto di conversione non si libera, poi diventa
+   `running` e ffmpeg parte.
 
 Un caricamento fermo per più di 120 secondi fallisce con `UPLOAD_INVALID`.
 
@@ -178,6 +187,7 @@ leggono da lì e ascoltano `chrome.storage.onChanged`.
 | `HOST_MISSING` | SW | host nativo non installato (manifest assente) |
 | `HOST_FORBIDDEN` | SW | manifest presente ma l'ID dell'estensione non è autorizzato |
 | `HOST_DISCONNECTED` | SW | l'host si è chiuso durante l'operazione |
+| `HOST_OUTDATED` | SW | l'host parla un'altra versione del protocollo: va rieseguito l'installer |
 | `TIMEOUT` | SW · host | nessuna risposta entro il tempo previsto |
 | `BAD_REQUEST` | SW · host | messaggio o campo non valido |
 | `UNSUPPORTED_URL` | host | URL non `https` o non di YouTube/Instagram, oppure playlist e canali |
@@ -194,7 +204,9 @@ leggono da lì e ascoltano `chrome.storage.onChanged`.
 | `UNSUPPORTED` | host | operazione non disponibile, ad esempio aggiornare uno yt-dlp di sistema |
 | `INTERNAL` | SW · host | errore imprevisto (i dettagli finiscono solo nei log) |
 
-`message` è sempre una frase breve in italiano, adatta a essere mostrata all'utente.
+`message` è sempre una frase breve in italiano, adatta a essere mostrata all'utente. Le frasi dei
+codici generati dal service worker e quelle di ripiego per ogni codice stanno in un solo posto:
+`STR.errors` in `extension/shared/strings.js`.
 
 ## Limiti
 
@@ -238,5 +250,6 @@ Al massimo 200 cookie. Regole per ciascuno (un cookie non valido fa rifiutare la
 | `storage.session` | `job:<id>` | Job |
 | `storage.session` | `probe:<url>` | `{ at, info }`: cache di `media.probe` per 10 minuti |
 | `storage.local` | `settings` | `{ theme, mode, container, audioFormat, convertQuality }` |
+| `localStorage` | `nagare.theme` | copia sincrona del tema, letta prima del primo disegno per evitare lampi; la fonte resta `settings` |
 
 `theme`: `auto` · `light` · `dark`.

@@ -74,8 +74,8 @@ la soglia. L'implementazione di riferimento è `extension/shared/tokens.css`.
 ## Componenti
 
 - **Bottone primario**: pieno `--accent`, testo `--on-accent`. Uno solo per vista.
-- **Bottone secondario**: testo `--ink`, filetto `--line`, oppure senza bordo (fantasma).
-- **Campo**: fondo `--surface`, filetto `--line`, focus con anello `--accent` da 2 px.
+- **Bottone secondario**: testo `--ink`, filetto `--line-strong`, oppure senza bordo (fantasma).
+- **Campo**: fondo `--surface`, filetto `--line-strong`, focus con anello `--accent` da 2 px.
 - **Selettore segmentato** (Video | Audio) e **chip** per risoluzioni e formati: filetto sottile;
   la scelta attiva è inchiostro pieno.
 - **Barra di progresso**: alta 2 px, binario `--sunken`, riempimento `--accent`; quando è

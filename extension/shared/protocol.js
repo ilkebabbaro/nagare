@@ -5,6 +5,9 @@
 
 export const HOST_NAME = 'com.nagare.host';
 
+/** Must equal Hello.protocol: a mismatch means the local component needs reinstalling. */
+export const PROTOCOL_VERSION = 1;
+
 /** Message types for chrome.runtime.sendMessage({ type, payload }). */
 export const MSG = Object.freeze({
   HOST_STATUS: 'host.status',
@@ -20,9 +23,6 @@ export const MSG = Object.freeze({
   TOOLS_UPDATE: 'tools.update',
 });
 
-/** Types answered by the service worker itself; every other type is forwarded to the host. */
-export const SERVICE_WORKER_TYPES = Object.freeze([MSG.HOST_STATUS, MSG.JOBS_CLEAR]);
-
 export const SITE = Object.freeze({ YOUTUBE: 'youtube', INSTAGRAM: 'instagram' });
 
 export const MODE = Object.freeze({ VIDEO: 'video', AUDIO: 'audio' });
@@ -35,10 +35,6 @@ export const CONVERT_TARGETS = Object.freeze({
   video: Object.freeze(['mp4', 'mkv', 'webm', 'mov', 'avi']),
   audio: Object.freeze(['mp3', 'm4a', 'ogg', 'opus', 'flac', 'wav']),
 });
-
-export const QUALITIES = Object.freeze(['high', 'medium', 'low']);
-
-export const JOB_KIND = Object.freeze({ DOWNLOAD: 'download', CONVERT: 'convert' });
 
 export const JOB_STATUS = Object.freeze({
   QUEUED: 'queued',
@@ -54,6 +50,15 @@ export const TERMINAL_STATUSES = Object.freeze([
   JOB_STATUS.CANCELED,
 ]);
 
+/**
+ * True when a job has reached its final state (done, error or canceled).
+ * @param {{ status: string }} job
+ * @returns {boolean}
+ */
+export function isFinished(job) {
+  return TERMINAL_STATUSES.includes(job.status);
+}
+
 export const JOB_STAGE = Object.freeze({
   UPLOAD: 'upload',
   DOWNLOAD: 'download',
@@ -65,6 +70,7 @@ export const ERROR = Object.freeze({
   HOST_MISSING: 'HOST_MISSING',
   HOST_FORBIDDEN: 'HOST_FORBIDDEN',
   HOST_DISCONNECTED: 'HOST_DISCONNECTED',
+  HOST_OUTDATED: 'HOST_OUTDATED',
   TIMEOUT: 'TIMEOUT',
   BAD_REQUEST: 'BAD_REQUEST',
   UNSUPPORTED_URL: 'UNSUPPORTED_URL',
@@ -97,7 +103,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 export const LIMITS = Object.freeze({
-  CHUNK_BYTES: 1024 * 1024,
   MAX_UPLOAD_BYTES: 8 * 1024 ** 3,
   MAX_URL_LENGTH: 2048,
   MAX_TITLE_LENGTH: 300,

@@ -84,6 +84,8 @@ di partenza: vanno verificati e, se serve, ritoccati restando nella stessa famig
 
 - **Icona dell'estensione**: quadrato arrotondato nel Campovolo scuro; un tratto verticale bianco
   osso, come una pennellata, che scende e termina in una goccia (flusso → file); un piccolo punto
-  shu, come un sigillo hanko. Leggibile a 16 px.
+  shu, come un sigillo hanko. Leggibile a 16 px: 16 e 32 px hanno un disegno proprio allineato ai
+  pixel, e a 16 px il sigillo si omette. Sorgente in `extension/icons/icon.svg`, PNG rigenerati da
+  `tools/build-icons.sh`.
 - **Icone dell'interfaccia**: SVG costruiti via DOM (`createElementNS`), tratto 1.5 px,
   `currentColor`.

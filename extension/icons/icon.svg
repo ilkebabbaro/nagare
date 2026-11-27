@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Nagare (流れ, "flow"): a brush stroke runs down and gathers into a drop, the file;
+       the shu dot is the seal (hanko). Colours are the dark theme of docs/DESIGN.md.
+       This master is rendered at 128 and 48 px; tools/build-icons.sh redraws 32 and 16 px
+       on the pixel grid. -->
+  <rect width="128" height="128" rx="24" fill="#47494B"/>
+  <!-- Round tip on the axis x = 56, then each flank swells out to the drop circle
+       (centre 56,88, r 13). A flank meets the circle at the 5-12-13 point (68,83) and its
+       last control point lies on the tangent there, so the joint is smooth. -->
+  <path fill="#F3EFE7" d="M53.5 26.5A2.5 2.5 0 0 1 58.5 26.5
+    C58.5 56.5 63 71 68 83
+    A13 13 0 1 1 44 83
+    C49 71 53.5 56.5 53.5 26.5Z"/>
+  <circle cx="88" cy="40" r="7" fill="#E58A73"/>
+</svg>

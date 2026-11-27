@@ -18,7 +18,8 @@ L'estensione è solo l'interfaccia: il lavoro lo fa un piccolo **componente loca
 
 ## Requisiti
 
-- Linux con Opera nativo (RPM/DEB) oppure Opera Flatpak (`com.opera.Opera`).
+- Linux con Opera nativo (RPM/DEB) oppure Opera Flatpak (`com.opera.Opera`). Provato con Opera
+  Flatpak 140 su Bazzite (Fedora Atomic 45, KDE Plasma).
 - Python 3.11 o più recente.
 - ffmpeg e ffprobe:
 

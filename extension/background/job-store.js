@@ -2,7 +2,7 @@
  * Jobs in chrome.storage.session, one key per job, where the pages watch them.
  * Operations run one at a time, so their read-then-write steps never interleave.
  */
-import { JOB_STATUS, STORAGE, TERMINAL_STATUSES } from '../shared/protocol.js';
+import { JOB_STATUS, STORAGE, isFinished } from '../shared/protocol.js';
 
 const MAX_JOBS = 50;
 
@@ -17,10 +17,6 @@ function serialize(operation) {
 
 function jobKey(jobId) {
   return STORAGE.JOB_PREFIX + jobId;
-}
-
-function isTerminal(job) {
-  return TERMINAL_STATUSES.includes(job.status);
 }
 
 async function readJobs() {
@@ -50,7 +46,7 @@ async function dropOldestFinished() {
   const excess = jobs.length - MAX_JOBS;
   if (excess <= 0) return;
   const oldest = jobs
-    .filter(isTerminal)
+    .filter(isFinished)
     .sort((a, b) => a.createdAt - b.createdAt)
     .slice(0, excess);
   await chrome.storage.session.remove(oldest.map((job) => jobKey(job.id)));
@@ -66,7 +62,7 @@ export function failActiveJobs({ code, message }) {
     const updatedAt = Date.now();
     const failed = {};
     for (const job of await readJobs()) {
-      if (isTerminal(job)) continue;
+      if (isFinished(job)) continue;
       failed[jobKey(job.id)] = {
         ...job,
         status: JOB_STATUS.ERROR,
@@ -86,7 +82,7 @@ export function failActiveJobs({ code, message }) {
  */
 export function clearFinishedJobs() {
   return serialize(async () => {
-    const finished = (await readJobs()).filter(isTerminal);
+    const finished = (await readJobs()).filter(isFinished);
     await chrome.storage.session.remove(finished.map((job) => jobKey(job.id)));
   });
 }

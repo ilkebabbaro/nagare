@@ -3,7 +3,7 @@
  * id, per-type timeouts, job events, and a disconnect after a quiet minute. An open native port
  * keeps an MV3 worker alive, so closing it lets both the host and the worker go to sleep.
  */
-import { ERROR, HOST_NAME, MSG, TERMINAL_STATUSES, TIMEOUTS_MS } from '../shared/protocol.js';
+import { ERROR, HOST_NAME, MSG, TIMEOUTS_MS, isFinished } from '../shared/protocol.js';
 import { ProtocolError } from './errors.js';
 
 const IDLE_DISCONNECT_MS = 60_000;
@@ -132,7 +132,7 @@ export class NativeHost {
 
   #trackJob(job) {
     if (typeof job?.id !== 'string') return;
-    if (TERMINAL_STATUSES.includes(job.status)) this.#activeJobIds.delete(job.id);
+    if (isFinished(job)) this.#activeJobIds.delete(job.id);
     else this.#activeJobIds.add(job.id);
     this.#updateIdleTimer();
     this.#onJob(job);

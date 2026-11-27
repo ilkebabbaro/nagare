@@ -2,7 +2,7 @@
  * Answers the requests of the extension's own pages (docs/PROTOCOL.md, "Messaggi"): a few are
  * handled here, the others are forwarded to the native host.
  */
-import { ERROR, MSG } from '../shared/protocol.js';
+import { ERROR, MSG, PROTOCOL_VERSION } from '../shared/protocol.js';
 import { ProtocolError, toErrorShape } from './errors.js';
 import { withInstagramCookies } from './instagram-session.js';
 import { clearFinishedJobs } from './job-store.js';
@@ -61,10 +61,15 @@ async function handle(host, message) {
   }
 }
 
-/** host.status never fails: a missing or broken host is part of the status. */
+/**
+ * host.status never fails: a missing or broken host is part of the status, and so is a host
+ * that speaks another protocol version (the installer has to be run again).
+ */
 async function hostStatus(host) {
   try {
-    return { connected: true, hello: await host.hello() };
+    const hello = await host.hello();
+    if (hello.protocol !== PROTOCOL_VERSION) throw new ProtocolError(ERROR.HOST_OUTDATED);
+    return { connected: true, hello };
   } catch (error) {
     return { connected: false, error: toErrorShape(error) };
   }

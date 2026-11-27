@@ -4,21 +4,21 @@
  * jobs it keeps in chrome.storage.session. Shapes are described in docs/PROTOCOL.md.
  */
 import { DEFAULT_SETTINGS, ERROR, INSTAGRAM_PERMISSIONS, MSG, STORAGE } from './protocol.js';
+import { STR } from './strings.js';
 
 const KNOWN_CODES = new Set(Object.values(ERROR));
-const UNEXPECTED_MESSAGE = "Errore imprevisto nell'estensione.";
-const UNREADABLE_FILE_MESSAGE = 'Impossibile leggere il file.';
 
 /** A failed request: `code` is always one of ERROR, `message` a short Italian sentence. */
 export class NagareError extends Error {
   /**
    * @param {string} code
-   * @param {string} message
+   * @param {string} [message] passed on as it is; without one, the sentence of STR.errors
    */
   constructor(code, message) {
-    super(message);
+    const known = KNOWN_CODES.has(code) ? code : ERROR.INTERNAL;
+    super(message || STR.errors[known]);
     this.name = 'NagareError';
-    this.code = KNOWN_CODES.has(code) ? code : ERROR.INTERNAL;
+    this.code = known;
   }
 }
 
@@ -35,20 +35,24 @@ export async function request(type, payload = {}) {
     response = await chrome.runtime.sendMessage({ type, payload });
   } catch {
     // The service worker could not be reached or stopped before answering.
-    throw new NagareError(ERROR.INTERNAL, UNEXPECTED_MESSAGE);
+    throw new NagareError(ERROR.INTERNAL);
   }
   if (response?.ok) return response.result;
-  throw new NagareError(response?.error?.code, response?.error?.message ?? UNEXPECTED_MESSAGE);
+  throw new NagareError(response?.error?.code, response?.error?.message);
 }
 
 /**
- * Tells whether the native host answers. Never throws because the host is missing:
- * that is part of the status.
+ * Tells whether the local component answers. Never throws: a missing component, or a service
+ * worker that cannot be reached, is part of the status.
  * @returns {Promise<{ connected: true, hello: object }
  *   | { connected: false, error: { code: string, message: string } }>}
  */
-export function getHostStatus() {
-  return request(MSG.HOST_STATUS);
+export async function getHostStatus() {
+  try {
+    return await request(MSG.HOST_STATUS);
+  } catch (error) {
+    return { connected: false, error: { code: error.code, message: error.message } };
+  }
 }
 
 /**
@@ -87,12 +91,12 @@ export function clearJobs() {
 }
 
 /**
- * Opens the output folder in the file manager, at the job's file when a job is given.
- * @param {string} [jobId]
+ * Opens the output folder in the file manager, with `file` selected when it is given.
+ * @param {string} [file] a file name, as in Job.file
  * @returns {Promise<{}>}
  */
-export function openFolder(jobId) {
-  return request(MSG.FOLDER_OPEN, jobId ? { jobId } : {});
+export function openFolder(file) {
+  return request(MSG.FOLDER_OPEN, file ? { file } : {});
 }
 
 /**
@@ -143,7 +147,7 @@ function readBase64(blob) {
       resolve(dataUrl.slice(dataUrl.indexOf(',') + 1));
     });
     reader.addEventListener('error', () => {
-      reject(new NagareError(ERROR.UPLOAD_INVALID, UNREADABLE_FILE_MESSAGE));
+      reject(new NagareError(ERROR.UPLOAD_INVALID, STR.converter.unreadable));
     });
     reader.readAsDataURL(blob);
   });

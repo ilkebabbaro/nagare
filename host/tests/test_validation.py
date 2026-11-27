@@ -2,7 +2,7 @@ import unittest
 
 from nagare_host.errors import BAD_REQUEST, UNSUPPORTED_URL, HostError
 from nagare_host.validation import (
-    MediaUrl, get_bool, get_enum, get_int, get_list, get_str, safe_filename, validate_media_url,
+    MediaUrl, get_bool, get_enum, get_file_name, get_int, get_list, get_str, safe_filename, validate_media_url,
 )
 
 
@@ -46,6 +46,15 @@ class FieldGetterTest(unittest.TestCase):
         self.assertBadRequest(lambda: get_list({"c": [1, 2, 3]}, "c", max_items=2), "c")
         self.assertBadRequest(lambda: get_list({"c": {}}, "c", max_items=2), "c")
         self.assertBadRequest(lambda: get_list({}, "c", max_items=2, required=True), "c")
+
+    def test_get_file_name(self):
+        for name in ("Me at the zoo.mp4", "流れ.m4a", "a..b.mp4", ".hidden", "x" * 255):
+            self.assertEqual(get_file_name({"file": name}, "file"), name)
+        self.assertIsNone(get_file_name({}, "file", required=False))
+        for bad in ("", ".", "..", "a/b.mp4", "../x.mp4", "/etc/passwd", "a\\b", "a\x00b", "a\nb",
+                    "clip\u202e4pm.exe", 5, "x" * 256):
+            with self.subTest(bad=bad):
+                self.assertBadRequest(lambda: get_file_name({"file": bad}, "file"), "file")
 
 
 class MediaUrlTest(unittest.TestCase):

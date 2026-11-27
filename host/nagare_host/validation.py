@@ -81,6 +81,14 @@ def get_list(payload: dict, key: str, *, max_items: int, required: bool = False)
     return value
 
 
+def get_file_name(payload: dict, key: str, *, required: bool = True) -> str | None:
+    """A bare file name, like Job.file: no folders, no control characters, never "." or ".."."""
+    name = get_str(payload, key, max_len=255, required=required)
+    if name is not None and (name in ("", ".", "..") or any(_is_unsafe(char) for char in name)):
+        raise _invalid(key, "deve essere il nome di un file")
+    return name
+
+
 def _value(payload: dict, key: str, required: bool) -> object:
     """The field's value; None when absent or null, which is an error for required fields."""
     value = payload.get(key)

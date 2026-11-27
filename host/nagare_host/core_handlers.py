@@ -4,9 +4,8 @@ from pathlib import Path
 
 from . import PROTOCOL_VERSION, __version__, desktop
 from .context import Context
-from .errors import HostError
 from .tools import is_private
-from .validation import get_str
+from .validation import get_file_name, get_str
 
 _MAX_JOB_ID = 64
 
@@ -36,9 +35,9 @@ def handle_cancel(ctx: Context, payload: dict) -> dict:
 
 
 def handle_folder_open(ctx: Context, payload: dict) -> dict:
-    """Shows the job's file selected in the file manager; otherwise opens the output folder."""
-    job_id = get_str(payload, "jobId", max_len=_MAX_JOB_ID, required=False)
-    file = _job_file(ctx, job_id) if job_id else None
+    """Shows the named file selected in the file manager; otherwise opens the output folder."""
+    name = get_file_name(payload, "file", required=False)
+    file = _output_file(ctx.config.output_dir, name) if name else None
     if file:
         desktop.reveal(file)
     else:
@@ -47,15 +46,9 @@ def handle_folder_open(ctx: Context, payload: dict) -> dict:
     return {}
 
 
-def _job_file(ctx: Context, job_id: str) -> Path | None:
-    """The job's final file, only if it still exists inside the output folder."""
-    try:
-        path = ctx.jobs.get(job_id).data.get("path")
-    except HostError:
-        return None  # e.g. a job of an earlier connection, still listed by the extension
-    if not isinstance(path, (str, Path)):
-        return None
-    resolved = Path(path).resolve()
-    if resolved.is_relative_to(ctx.config.output_dir.resolve()) and resolved.exists():
-        return resolved
+def _output_file(output_dir: Path, name: str) -> Path | None:
+    """output_dir/name if it exists and stays inside output_dir: a symbolic link may point anywhere."""
+    path = output_dir / name
+    if path.resolve().is_relative_to(output_dir.resolve()) and path.exists():
+        return path
     return None

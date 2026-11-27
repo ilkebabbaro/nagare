@@ -7,7 +7,7 @@ from unittest import mock
 from nagare_host import tools
 from nagare_host.config import Config, Limits
 from nagare_host.errors import TOOL_MISSING, HostError
-from nagare_host.tools import JsRuntime, Tool, Tools, discover_tools, find_program, is_private
+from nagare_host.tools import JsRuntime, Tool, Tools, discover_tools, find_program, is_private, read_version
 
 
 class ToolsTestCase(unittest.TestCase):
@@ -71,7 +71,7 @@ class DiscoveryTest(ToolsTestCase):
 
     def test_unreadable_versions(self):
         self.program("usr", "yt-dlp", "exit 1")
-        self.program("usr", "ffmpeg", "echo something else")
+        self.program("usr", "ffmpeg", "true")  # prints nothing
         with self.assertLogs("nagare_host.tools", "WARNING"):
             found = discover_tools(self.config, self.env(str(self.root / "usr")))
         self.assertEqual((found.ytdlp.version, found.ffmpeg.version), (None, None))
@@ -93,6 +93,24 @@ class DiscoveryTest(ToolsTestCase):
             self.assertEqual(discover_tools(self.config, env).js_runtime, JsRuntime("deno", deno))
         # A runtime chosen in host.json wins over a discovered one of higher priority.
         self.assertEqual(discover_tools(self.make_config({"bun": bun}), env).js_runtime, JsRuntime("bun", bun))
+
+
+class ReadVersionTest(ToolsTestCase):
+    def test_one_parser_for_every_tool(self):
+        outputs = {"yt-dlp": "2026.11.23", "ffmpeg": "ffmpeg version 9.0.2 Copyright (c) 2000-2026",
+                   "ffprobe": "ffprobe version n7.1-12-gabcdef Copyright (c) 2007-2026"}
+        for name, line in outputs.items():
+            # The program must be asked with --version, the flag yt-dlp, ffmpeg and ffprobe share.
+            path = self.program("usr", name, f'[ "$*" = --version ] && printf "%s\\nmore\\n" "{line}" || exit 2')
+            with self.subTest(name=name):
+                self.assertEqual(read_version(path), line.split()[2] if " version " in line else line)
+
+    def test_failures_give_none(self):
+        for script in ("exit 1", "true", 'echo "   "'):
+            with self.subTest(script=script), self.assertLogs("nagare_host.tools", "WARNING"):
+                self.assertIsNone(read_version(self.program("usr", "tool", script)))
+        with self.assertLogs("nagare_host.tools", "WARNING"):
+            self.assertIsNone(read_version(str(self.root / "missing")))
 
 
 class SearchPathTest(unittest.TestCase):

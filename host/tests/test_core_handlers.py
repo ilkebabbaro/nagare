@@ -68,32 +68,39 @@ class FolderOpenTest(HandlerTestCase):
     def open(self, payload):
         return core_handlers.handle_folder_open(self.context(), payload)
 
-    def finished_job(self, path):
-        job = self.jobs.create("download", "x")
-        job.data["path"] = path
-        return job
-
-    def test_reveals_the_job_file(self, desktop):
+    def test_reveals_the_named_file(self, desktop):
         self.config.ensure_dirs()
-        file = self.config.output_dir / "Me at the zoo.mp4"
-        file.write_bytes(b"")
-        self.assertEqual(self.open({"jobId": self.finished_job(str(file)).id}), {})
-        desktop.reveal.assert_called_once_with(file.resolve())
+        (self.config.output_dir / "Me at the zoo.mp4").write_bytes(b"")
+        (self.config.output_dir / "inner.mp4").symlink_to(self.config.output_dir / "Me at the zoo.mp4")
+        self.assertEqual(self.open({"file": "Me at the zoo.mp4"}), {})
+        self.open({"file": "inner.mp4"})  # a link that stays inside the folder is fine
+        self.assertEqual(desktop.reveal.call_args_list, [mock.call(self.config.output_dir / "Me at the zoo.mp4"),
+                                                         mock.call(self.config.output_dir / "inner.mp4")])
         desktop.open_folder.assert_not_called()
 
     def test_opens_the_output_folder_otherwise(self, desktop):
-        outside = Path(self._tmp.name) / "elsewhere.mp4"
-        outside.write_bytes(b"")
-        cases = [{}, {"jobId": "j000000000000"},                                   # no job, unknown job
-                 {"jobId": self.finished_job(str(outside)).id},                     # file outside the folder
-                 {"jobId": self.finished_job(str(self.config.output_dir / "../elsewhere.mp4")).id},
-                 {"jobId": self.finished_job(str(self.config.output_dir / "gone.mp4")).id},  # deleted
-                 {"jobId": self.jobs.create("download", "still running").id}]       # no path yet
+        outside = Path(self._tmp.name) / "secret.txt"
+        outside.write_text("x")
+        self.config.ensure_dirs()
+        (self.config.output_dir / "escape.mp4").symlink_to(outside)
+        cases =[{}, {"file": None}, {"file": "gone.mp4"}, {"file": "escape.mp4"}]
         for payload in cases:
             self.open(payload)
         desktop.reveal.assert_not_called()
         self.assertEqual(desktop.open_folder.call_args_list, [mock.call(self.config.output_dir)] * len(cases))
-        self.assertTrue(self.config.output_dir.is_dir())  # created if missing, so there is something to show
+
+    def test_creates_the_output_folder_to_show_it(self, desktop):
+        self.open({})
+        self.assertTrue(self.config.output_dir.is_dir())
+        desktop.open_folder.assert_called_once_with(self.config.output_dir)
+
+    def test_rejects_anything_but_a_bare_name(self, desktop):
+        for name in ("../secret.txt", "/etc/passwd", "a/b.mp4", "..", ".", "a\x00b", 3):
+            with self.subTest(name=name), self.assertRaises(HostError) as caught:
+                self.open({"file": name})
+            self.assertEqual(caught.exception.code, BAD_REQUEST)
+        desktop.reveal.assert_not_called()
+        desktop.open_folder.assert_not_called()
 
 
 if __name__ == "__main__":

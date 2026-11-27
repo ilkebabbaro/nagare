@@ -22,6 +22,8 @@ _MISSING_HINTS = {
     "ffprobe": "ffprobe non è installato: arriva insieme a ffmpeg. Installa ffmpeg, poi riavvia Opera.",
 }
 _VERSION_TIMEOUT = 4.0  # seconds; both reads must fit in the extension's 10 s wait for host.hello
+# First line of `--version`: "ffmpeg version 9.0.2 Copyright ..." gives "9.0.2", yt-dlp prints just "2026.11.23".
+_VERSION_LINE = re.compile(r"(?:\S+ version )?(\S+)")
 
 
 @dataclass(frozen=True)
@@ -59,8 +61,8 @@ def discover_tools(config: Config, env: Mapping[str, str] = os.environ) -> Tools
     ffmpeg = _locate("ffmpeg", config, search_path)
     ffprobe = _locate("ffprobe", config, search_path)
     tools = Tools(
-        ytdlp=Tool(ytdlp, _version_line([ytdlp, "--version"])) if ytdlp else None,
-        ffmpeg=Tool(ffmpeg, _ffmpeg_version(ffmpeg)) if ffmpeg else None,
+        ytdlp=Tool(ytdlp, read_version(ytdlp)) if ytdlp else None,
+        ffmpeg=Tool(ffmpeg, read_version(ffmpeg)) if ffmpeg else None,
         ffprobe=Tool(ffprobe, None) if ffprobe else None,
         js_runtime=_find_js_runtime(config, search_path),
     )
@@ -73,6 +75,21 @@ def is_private(tool: Tool | None, config: Config) -> bool:
     if tool is None:
         return False
     return Path(tool.path).resolve().parent == (config.data_dir / "bin").resolve()
+
+
+def read_version(path: str) -> str | None:
+    """The version a program reports for itself with --version, or None when it cannot tell."""
+    try:
+        captured = proc.run_capture([path, "--version"], timeout=_VERSION_TIMEOUT, max_stdout=64 * 1024)
+    except (OSError, HostError) as error:
+        log.warning("cannot read the version of %s: %s", path, error)
+        return None
+    lines = captured.stdout.decode("utf-8", "replace").splitlines()
+    match = _VERSION_LINE.match(lines[0].strip()) if lines else None
+    if captured.returncode != 0 or not match:
+        log.warning("%s --version gave no version (exit status %s)", path, captured.returncode)
+        return None
+    return match.group(1)[:64]
 
 
 def find_program(name: str, env: Mapping[str, str] = os.environ) -> str | None:
@@ -107,23 +124,3 @@ def _find_js_runtime(config: Config, search_path: str) -> JsRuntime | None:
         if path:
             return JsRuntime(name, path)
     return None
-
-
-def _ffmpeg_version(path: str) -> str | None:
-    # "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers" -> "9.0.2"
-    match = re.match(r"ffmpeg version (\S+)", _version_line([path, "-version"]) or "")
-    return match.group(1) if match else None
-
-
-def _version_line(args: list[str]) -> str | None:
-    """The first line a program prints for its version, or None when it cannot tell."""
-    try:
-        captured = proc.run_capture(args, timeout=_VERSION_TIMEOUT, max_stdout=64 * 1024)
-    except (OSError, HostError) as error:
-        log.warning("cannot read the version of %s: %s", args[0], error)
-        return None
-    lines = captured.stdout.decode("utf-8", "replace").splitlines()
-    if captured.returncode != 0 or not lines or not lines[0].strip():
-        log.warning("%s gave no version (exit status %s)", " ".join(args), captured.returncode)
-        return None
-    return lines[0].strip()[:64]

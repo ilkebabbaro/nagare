@@ -2,6 +2,8 @@
 
 body {
   width: 380px;
+  /* A classic vertical scrollbar narrows the viewport; shrink instead of scrolling sideways. */
+  max-width: 100%;
 }
 
 .popup {

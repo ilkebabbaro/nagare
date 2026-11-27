@@ -230,6 +230,8 @@ class JobManager:
 
 Regole:
 
+- `JobManager.create` emette subito lo snapshot iniziale, così un job in coda è visibile prima di
+  partire.
 - `Job.update` emette subito l'evento se cambiano `status`, `stage`, `detail`, `file` o `title`;
   altrimenti al massimo ogni 250 ms. Lo stato finale viene sempre emesso.
 - Un lavoro finisce con successo semplicemente ritornando; prima imposta `job.data["path"]` e

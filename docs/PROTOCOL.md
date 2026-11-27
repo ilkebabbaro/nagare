@@ -176,7 +176,7 @@ leggono da lì e ascoltano `chrome.storage.onChanged`.
 | `HOST_FORBIDDEN` | SW | manifest presente ma l'ID dell'estensione non è autorizzato |
 | `HOST_DISCONNECTED` | SW | l'host si è chiuso durante l'operazione |
 | `TIMEOUT` | SW · host | nessuna risposta entro il tempo previsto |
-| `BAD_REQUEST` | host | messaggio o campo non valido |
+| `BAD_REQUEST` | SW · host | messaggio o campo non valido |
 | `UNSUPPORTED_URL` | host | URL non `https` o non di YouTube/Instagram, oppure playlist e canali |
 | `TOOL_MISSING` | host | yt-dlp, ffmpeg o ffprobe assenti |
 | `LOGIN_REQUIRED` | host | serve l'accesso (Instagram, limite d'età, verifica anti-bot) |

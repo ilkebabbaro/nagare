@@ -31,7 +31,9 @@
       <p class="drop-title" id="drop-title" data-text="converter.drop"></p>
       <p class="hint" data-text="converter.or"></p>
       <button class="button" id="pick-button" type="button" data-text="converter.pick"></button>
-      <input id="file-input" type="file" multiple accept="audio/*,video/*" hidden>
+      <!-- No accept filter: through the Flatpak portal, KDE's file dialog shows no files at all for
+           MIME wildcards such as video/* (KDE bugs 450612, 485866). addFiles() refuses non-media files. -->
+      <input id="file-input" type="file" multiple hidden>
     </section>
     <ul class="hints" id="refused" hidden></ul>
 

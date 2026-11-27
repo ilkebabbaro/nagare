@@ -80,11 +80,14 @@ aggiornabile con `tools.update`.
 }
 ```
 
-- `video`: le risoluzioni realmente disponibili, una voce per altezza, dalla più alta. `fps` è il
-  massimo per quell'altezza (intero); `label` mostra gli fps solo se superiori a 30; `size` è una
-  stima in byte (video più miglior audio) oppure `null`.
+- `video`: le risoluzioni realmente disponibili, una voce per altezza, dalla più alta. `height` è
+  l'altezza reale del flusso (è il valore da rimandare in `media.download`); `fps` è il massimo per
+  quell'altezza (intero) oppure `null` se yt-dlp non lo conosce; `label` usa il lato corto, come
+  YouTube (un video verticale 1080×1920 è "1080p"), e mostra gli fps solo se superiori a 30; `size`
+  è una stima in byte (video più miglior audio) oppure `null`. La UI mostra `label`.
 - `items` è maggiore di 1 per i post Instagram con più contenuti: si scaricano tutti.
-- `uploader`, `duration` e `thumbnail` possono essere `null`; `thumbnail` è sempre `https`.
+- `uploader`, `duration` e `thumbnail` possono essere `null`. `thumbnail` è un URL `https` di
+  `i.ytimg.com`, `*.cdninstagram.com` o `*.fbcdn.net` (gli unici ammessi dalla CSP), altrimenti `null`.
 - Il messaggio resta piccolo: niente URL dei flussi, niente elenco completo dei formati.
 
 ### DownloadRequest
@@ -204,7 +207,7 @@ leggono da lì e ascoltano `chrome.storage.onChanged`.
 | URL | al massimo 2048 caratteri, solo `https`, solo gli host consentiti |
 | Lavori simultanei | 3 download (gli altri in coda), 1 conversione |
 | Eventi di progresso | al massimo 4 al secondo per job |
-| Timeout nel service worker | `host.hello` 10 s · `media.probe` 120 s · tutti gli altri 30 s |
+| Timeout nel service worker | `host.hello` 10 s · `media.probe` 120 s · `tools.update` 150 s · tutti gli altri 30 s |
 
 Host consentiti: `youtube.com`, `www.youtube.com`, `m.youtube.com`, `music.youtube.com`,
 `youtu.be`, `youtube-nocookie.com`, `www.youtube-nocookie.com`, `instagram.com`,

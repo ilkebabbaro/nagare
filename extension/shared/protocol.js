@@ -106,6 +106,7 @@ export const LIMITS = Object.freeze({
 export const TIMEOUTS_MS = Object.freeze({
   HELLO: 10_000,
   PROBE: 120_000,
+  TOOLS_UPDATE: 150_000,
   DEFAULT: 30_000,
 });
 

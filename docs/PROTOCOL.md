@@ -219,9 +219,14 @@ Il service worker aggiunge `cookies` a `media.probe` e `media.download`:
    "secure": true, "httpOnly": true, "expires": 1795736000 }]
 ```
 
-Al massimo 200 cookie; `name` fino a 256 caratteri, `value` fino a 4096, nessun carattere di
-controllo, tabulazione o a capo; `domain` deve essere `instagram.com` o terminare con
-`.instagram.com`; `expires` in secondi epoch, oppure `null` per i cookie di sessione.
+Al massimo 200 cookie. Regole per ciascuno (un cookie non valido fa rifiutare la richiesta con
+`BAD_REQUEST`, quindi il service worker scarta in anticipo quelli che non le rispettano):
+
+- `name` non vuoto, fino a 256 caratteri; `value` fino a 4096; nessun carattere di controllo,
+  tabulazione o a capo.
+- `domain`, in minuscolo, corrisponde a `^\.?(?:[a-z0-9-]+\.)*instagram\.com$`.
+- `path` inizia con `/`, fino a 1024 caratteri, senza caratteri di controllo.
+- `expires` in secondi epoch, oppure `null` per i cookie di sessione.
 
 ## Storage dell'estensione
 

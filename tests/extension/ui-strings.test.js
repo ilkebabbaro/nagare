@@ -15,7 +15,7 @@ test('error sentences speak of the "componente locale", never of the host', () =
 
 test('the sentences imported by the service worker and client.js exist', () => {
   assert.equal(typeof STR.converter.unreadable, 'string');
-  assert.ok(STR.errors[ERROR.HOST_OUTDATED].includes('./install/install.sh'));
+  assert.ok(STR.errors[ERROR.HOST_OUTDATED].includes('bash install/install.sh'));
 });
 
 test('every job stage of the protocol has a label', () => {

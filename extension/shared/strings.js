@@ -25,7 +25,7 @@ export const STR = {
       + 'Dalla cartella del progetto esegui di nuovo:',
     unreachableTitle: 'Componente locale non raggiungibile',
     unreachableText: 'Se il problema resta, dalla cartella del progetto esegui di nuovo:',
-    installCommand: './install/install.sh',
+    installCommand: 'bash install/install.sh',
     copy: 'Copia il comando',
     copied: 'Comando copiato',
   },
@@ -146,15 +146,15 @@ export const STR = {
   // One sentence per code of docs/PROTOCOL.md: what the service worker sends for its own errors,
   // and the fallback for any error that arrives without a message.
   errors: {
-    [ERROR.HOST_MISSING]: 'Componente locale non installato: esegui ./install/install.sh.',
+    [ERROR.HOST_MISSING]: 'Componente locale non installato: esegui bash install/install.sh.',
     [ERROR.HOST_FORBIDDEN]: 'Componente locale non autorizzato per questa estensione: '
-      + 'riesegui ./install/install.sh.',
+      + 'riesegui bash install/install.sh.',
     [ERROR.HOST_DISCONNECTED]: "Il componente locale si è chiuso durante l'operazione.",
-    [ERROR.HOST_OUTDATED]: 'Componente locale da aggiornare: riesegui ./install/install.sh.',
+    [ERROR.HOST_OUTDATED]: 'Componente locale da aggiornare: riesegui bash install/install.sh.',
     [ERROR.TIMEOUT]: 'Il componente locale non ha risposto in tempo.',
     [ERROR.BAD_REQUEST]: 'Richiesta non valida.',
     [ERROR.UNSUPPORTED_URL]: 'Indirizzo non supportato: serve un video di YouTube o un post di Instagram.',
-    [ERROR.TOOL_MISSING]: 'Manca uno strumento necessario: riesegui ./install/install.sh.',
+    [ERROR.TOOL_MISSING]: 'Manca uno strumento necessario: riesegui bash install/install.sh.',
     [ERROR.LOGIN_REQUIRED]: "Questo contenuto richiede l'accesso.",
     [ERROR.UNAVAILABLE]: 'Contenuto privato, rimosso o non disponibile.',
     [ERROR.PROBE_FAILED]: 'Analisi non riuscita.',

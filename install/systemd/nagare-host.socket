@@ -1,0 +1,14 @@
+# Socket for Opera Flatpak: install/relay.py connects to it from inside the
+# sandbox, and every connection starts its own nagare-host@.service.
+[Unit]
+Description=Nagare native host socket for Opera Flatpak
+
+[Socket]
+ListenStream=%h/.var/app/com.opera.Opera/data/nagare/nagare.sock
+Accept=yes
+SocketMode=0600
+DirectoryMode=0700
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

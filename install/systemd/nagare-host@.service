@@ -1,0 +1,21 @@
+# One Nagare native host per connection on nagare-host.socket: the host speaks
+# native messaging on stdin/stdout, here wired to the connection.
+[Unit]
+Description=Nagare native host for Opera Flatpak
+# Connections that end badly do not pile up as failed units; the log stays in the journal.
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=%h/.local/share/nagare/host/nagare-host
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# Downloads and conversions are ordinary user files: 0644, folders 0755.
+UMask=0022
+# Hardening available to user units without privileges or namespaces.
+# No MemoryDenyWriteExecute: the JavaScript runtime used by yt-dlp needs a JIT.
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native

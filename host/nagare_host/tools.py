@@ -14,8 +14,7 @@ from .errors import TOOL_MISSING, HostError
 
 log = logging.getLogger(__name__)
 
-_EXECUTABLES = {"ytdlp": "yt-dlp", "ffmpeg": "ffmpeg", "ffprobe": "ffprobe",
-                "deno": "deno", "node": "node", "quickjs": "qjs", "bun": "bun"}
+_EXECUTABLES = {"ytdlp": "yt-dlp", "ffmpeg": "ffmpeg", "ffprobe": "ffprobe", "deno": "deno", "node": "node"}
 _MISSING_HINTS = {
     "ytdlp": "yt-dlp non è installato. Esegui di nuovo l'installer di Nagare, poi riavvia Opera.",
     "ffmpeg": "ffmpeg non è installato. Installalo dal gestore di pacchetti, poi riavvia Opera.",
@@ -34,7 +33,7 @@ class Tool:
 
 @dataclass(frozen=True)
 class JsRuntime:
-    name: str  # "deno" | "node" | "quickjs" | "bun"
+    name: str  # "deno" | "node": the runtimes yt-dlp sandboxes (config.JS_RUNTIMES)
     path: str
 
 

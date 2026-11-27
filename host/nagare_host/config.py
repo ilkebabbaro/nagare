@@ -12,8 +12,10 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-# JavaScript runtimes yt-dlp can use for YouTube, in order of preference.
-JS_RUNTIMES = ("deno", "node", "quickjs", "bun")
+# JavaScript runtimes for yt-dlp, in order of preference: only those yt-dlp runs sandboxed
+# (deno's own sandbox, node with --permission). With bun or quickjs, YouTube's player code
+# would run with the user's full rights.
+JS_RUNTIMES = ("deno", "node")
 _TOOL_KEYS = ("ytdlp", "ffmpeg", "ffprobe")
 # Work entries untouched for this long were left by a host that got killed.
 STALE_WORK_SECONDS = 24 * 3600

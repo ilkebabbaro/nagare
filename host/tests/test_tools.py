@@ -84,15 +84,20 @@ class DiscoveryTest(ToolsTestCase):
         self.assertIsNone(found.ytdlp.version)
 
     def test_js_runtime_priority(self):
-        bun = self.program("usr", "bun")
-        qjs = self.program("usr", "qjs")
+        node = self.program("usr", "node")
         env = self.env(str(self.root / "usr"))
-        self.assertEqual(discover_tools(self.config, env).js_runtime, JsRuntime("quickjs", qjs))
+        self.assertEqual(discover_tools(self.config, env).js_runtime, JsRuntime("node", node))
         deno = self.program("home/.deno/bin", "deno")
         with mock.patch.object(tools, "_usual_dirs", return_value=[self.root / "home/.deno/bin"]):
             self.assertEqual(discover_tools(self.config, env).js_runtime, JsRuntime("deno", deno))
-        # A runtime chosen in host.json wins over a discovered one of higher priority.
-        self.assertEqual(discover_tools(self.make_config({"bun": bun}), env).js_runtime, JsRuntime("bun", bun))
+            # A runtime chosen in host.json wins over a discovered one of higher priority.
+            self.assertEqual(discover_tools(self.make_config({"node": node}), env).js_runtime,
+                             JsRuntime("node", node))
+
+    def test_unsandboxed_runtimes_are_never_used(self):
+        self.program("usr", "bun")
+        self.program("usr", "qjs")
+        self.assertIsNone(discover_tools(self.config, self.env(str(self.root / "usr"))).js_runtime)
 
 
 class ReadVersionTest(ToolsTestCase):

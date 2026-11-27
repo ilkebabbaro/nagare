@@ -80,7 +80,10 @@ class LoadConfigTest(unittest.TestCase):
 
     def test_bad_host_json_is_ignored(self):
         for text in ("{not json", "[]", '{"outputDir": "~/Video"}', '{"tools": [1]}',
-                     '{"tools": {"jsRuntime": {"name": "perl", "path": "/usr/bin/perl"}}}'):
+                     '{"tools": {"jsRuntime": {"name": "perl", "path": "/usr/bin/perl"}}}',
+                     # yt-dlp runs these without a sandbox: refused like any unknown runtime.
+                     '{"tools": {"jsRuntime": {"name": "bun", "path": "/usr/bin/true"}}}',
+                     '{"tools": {"jsRuntime": {"name": "quickjs", "path": "/usr/bin/true"}}}'):
             with self.subTest(text=text):
                 self.write(".config/nagare/host.json", text)
                 with self.assertLogs("nagare_host.config", "WARNING"):

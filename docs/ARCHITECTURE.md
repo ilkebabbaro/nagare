@@ -96,7 +96,9 @@ docs/                          [contratto]  ARCHITECTURE.md, PROTOCOL.md, DESIGN
 | `proc.py` | host-core | avvio e terminazione dei processi figli |
 | `jobs.py` | host-core | `Job`, `JobManager` |
 | `core_handlers.py`, `desktop.py` | host-core | `host.hello`, `job.cancel`, `folder.open` |
-| `formats.py` | host-media | funzioni pure: riepilogo formati, argomenti yt-dlp, parsing del progresso, classificazione errori |
+| `formats.py` | host-media | funzioni pure: riepilogo formati (MediaInfo), argomenti yt-dlp, regola sulle dirette |
+| `progress.py` | host-media | funzioni pure: lettura delle righe di progresso di yt-dlp e di ffmpeg |
+| `ytdlp_errors.py` | host-media | tabella `ERROR:` di yt-dlp → `HostError` |
 | `cookies.py` | host-media | validazione cookie, file Netscape temporaneo |
 | `downloader.py` | host-media | `media.probe`, `media.download`, `tools.update` |
 | `presets.py` | host-media | funzione pura: target di conversione → argomenti ffmpeg |

@@ -4,10 +4,8 @@ import functools
 import itertools
 import json
 import logging
-import math
 import os
 import shutil
-from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +14,7 @@ from .config import Config
 from .context import Context
 from .errors import CONVERT_FAILED, NO_SPACE, TOO_LARGE, UPLOAD_INVALID, HostError
 from .jobs import Job
+from .progress import FfmpegProgress, float_or_none
 from .uploads import Upload, base64_length
 from .validation import get_enum, get_int, get_str, safe_filename
 
@@ -136,11 +135,17 @@ def _convert(ctx: Context, job: Job) -> None:
     ctx.config.ensure_dirs()
     partial = ctx.config.output_dir / f".{job.id}.part"  # hidden until it is complete
     job.add_cleanup(lambda: partial.unlink(missing_ok=True))
-    reader = _ProgressReader(job, facts.duration)
+    reader = FfmpegProgress(facts.duration)
+
+    def on_line(line: str) -> None:
+        if (update := reader.feed(line)) is not None:
+            progress, eta = update
+            job.update(progress=progress, eta=eta)
+
     result = proc.run_streaming(job, [
         ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
         *_INPUT_GUARD, "-i", str(upload.path), *output_args, "-n", str(partial),
-    ], reader.on_line)
+    ], on_line)
     job.raise_if_cancelled()
     if result.returncode != 0:
         log.warning("ffmpeg failed for job %s: %s", job.id, result.stderr_tail)
@@ -175,7 +180,7 @@ def parse_ffprobe(stdout: bytes) -> MediaFacts | None:
         return None
     streams = [stream for stream in report.get("streams") or () if isinstance(stream, dict)]
     format_info = report.get("format") if isinstance(report.get("format"), dict) else {}
-    duration = _number(format_info.get("duration"))
+    duration = float_or_none(format_info.get("duration"))
     return MediaFacts(
         duration=duration if duration and duration > 0 else None,
         has_video=any(stream.get("codec_type") == "video"
@@ -191,42 +196,6 @@ def _encoders(ffmpeg: str) -> frozenset[str]:
     if captured.returncode != 0:
         raise HostError(CONVERT_FAILED, "ffmpeg non risponde: impossibile preparare la conversione.")
     return presets.parse_encoders(captured.stdout.decode("utf-8", "replace"))
-
-
-class _ProgressReader:
-    """Collects the key=value lines of `ffmpeg -progress`; each block ends with a "progress=" line."""
-
-    def __init__(self, job: Job, duration: float | None):
-        self._job = job
-        self._duration = duration
-        self._values: dict[str, str] = {}
-
-    def on_line(self, line: str) -> None:
-        key, _, value = line.partition("=")
-        if key.strip() == "progress":
-            progress, eta = ffmpeg_progress(self._values, self._duration)
-            self._job.update(progress=progress, eta=eta)
-        else:
-            self._values[key.strip()] = value.strip()
-
-
-def ffmpeg_progress(values: Mapping[str, str], duration: float | None) -> tuple[float | None, int | None]:
-    """Fraction done and seconds left; speed is how many media seconds ffmpeg handles per second."""
-    done = _number(values.get("out_time_us"))
-    if not duration or done is None:
-        return None, None
-    done = max(done / 1_000_000, 0.0)
-    speed = _number(values.get("speed", "").removesuffix("x"))
-    eta = round(max(duration - done, 0.0) / speed) if speed and speed > 0 else None
-    return min(done / duration, 1.0), eta
-
-
-def _number(value: object) -> float | None:
-    try:
-        number = float(value)  # ffmpeg writes "N/A" while it does not know
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
 
 
 def publish(partial: Path, directory: Path, stem: str, ext: str) -> Path:

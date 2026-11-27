@@ -6,7 +6,7 @@ import logging
 import shutil
 from pathlib import Path
 
-from . import formats, proc
+from . import formats, proc, progress, ytdlp_errors
 from .context import Context
 from .cookies import Cookie, cookie_file, parse_cookies
 from .errors import DOWNLOAD_FAILED, PROBE_FAILED, UNSUPPORTED, UNSUPPORTED_URL, HostError
@@ -31,8 +31,8 @@ def handle_probe(ctx: Context, payload: dict) -> dict:
     summary = formats.summarize(info, media) if info else None
     if summary is None or not (summary["video"] or summary["audio"]):
         log.warning("yt-dlp probe failed (exit status %s): %s", captured.returncode,
-                    formats.error_lines(captured.stderr) or "nothing to download")
-        raise formats.classify_error(captured.stderr, PROBE_FAILED)
+                    ytdlp_errors.error_lines(captured.stderr) or "nothing to download")
+        raise ytdlp_errors.classify_error(captured.stderr, PROBE_FAILED)
     return summary
 
 
@@ -61,7 +61,8 @@ def handle_tools_update(ctx: Context, payload: dict) -> dict:
     updated = proc.run_capture([ytdlp.path, "--ignore-config", "-U"], timeout=UPDATE_TIMEOUT)
     version = _version(ytdlp.path) if updated.returncode == 0 else None
     if version is None:
-        log.warning("yt-dlp -U failed (exit status %s): %s", updated.returncode, formats.error_lines(updated.stderr))
+        log.warning("yt-dlp -U failed (exit status %s): %s", updated.returncode,
+                    ytdlp_errors.error_lines(updated.stderr))
         raise HostError(DOWNLOAD_FAILED, "Aggiornamento di yt-dlp non riuscito: riprova più tardi.")
     # Tools are discovered once at startup: the new version is known only from here.
     return {"version": version}
@@ -81,10 +82,10 @@ def _download(ctx: Context, job: Job, url: str, selection: list[str], cookies: l
     files: list[str] = []
 
     def on_line(line: str) -> None:
-        if (path := formats.parse_final_path(line)) is not None:
+        if (path := progress.parse_final_path(line)) is not None:
             files.append(path)
-        elif (progress := formats.parse_progress(line)) is not None:
-            job.update(**dataclasses.asdict(progress))
+        elif (update := progress.parse_progress(line)) is not None:
+            job.update(**dataclasses.asdict(update))
 
     with _cookie_path(ctx, cookies) as cookie_path:
         args = formats.download_args(_base_args(ctx, cookie_path), url, selection,
@@ -92,11 +93,13 @@ def _download(ctx: Context, job: Job, url: str, selection: list[str], cookies: l
         result = proc.run_streaming(job, args, on_line)
     job.raise_if_cancelled()
     if not files:
+        if result.returncode == formats.REJECTED_EXIT_STATUS:  # stopped by LIVE_FILTER
+            raise HostError(UNSUPPORTED_URL, formats.LIVE_MESSAGE)
         log.warning("yt-dlp download failed (exit status %s): %s", result.returncode,
-                    formats.error_lines(result.stderr_tail) or "no file")
-        raise formats.classify_error(result.stderr_tail, DOWNLOAD_FAILED)
+                    ytdlp_errors.error_lines(result.stderr_tail) or "no file")
+        raise ytdlp_errors.classify_error(result.stderr_tail, DOWNLOAD_FAILED)
     if result.returncode != 0:  # e.g. the photos of a mixed post: the videos did arrive
-        log.warning("yt-dlp finished with errors: %s", formats.error_lines(result.stderr_tail))
+        log.warning("yt-dlp finished with errors: %s", ytdlp_errors.error_lines(result.stderr_tail))
     first = Path(files[0])  # a multi-item post shows its first file
     job.data["path"] = str(first)
     job.update(progress=1.0, file=first.name)

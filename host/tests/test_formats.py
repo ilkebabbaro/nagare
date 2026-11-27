@@ -3,8 +3,7 @@ import unittest
 from pathlib import Path
 
 from nagare_host import formats
-from nagare_host.errors import (DOWNLOAD_FAILED, LOGIN_REQUIRED, NO_SPACE, PROBE_FAILED, UNAVAILABLE,
-                                UNSUPPORTED_URL, HostError)
+from nagare_host.errors import UNSUPPORTED_URL, HostError
 from nagare_host.tools import JsRuntime
 from nagare_host.validation import MediaUrl, validate_media_url
 
@@ -73,6 +72,22 @@ class SummaryTest(unittest.TestCase):
         with self.assertRaises(HostError) as caught:
             formats.summarize(profile, INSTAGRAM)
         self.assertEqual(caught.exception.code, UNSUPPORTED_URL)
+
+    def test_lives_in_progress_are_refused(self):
+        video = fixture("youtube-probe.json")
+        for fields in ({"is_live": True, "live_status": "is_live"}, {"is_live": True},
+                       {"live_status": "is_live"}, {"is_live": False, "live_status": "is_upcoming"}):
+            with self.subTest(fields=fields), self.assertRaises(HostError) as caught:
+                formats.summarize({**video, **fields}, YOUTUBE)
+            self.assertEqual((caught.exception.code, caught.exception.message),
+                             (UNSUPPORTED_URL, formats.LIVE_MESSAGE))
+
+    def test_ended_lives_are_fine(self):
+        video = fixture("youtube-probe.json")
+        for fields in ({"is_live": False, "was_live": True, "live_status": "was_live"},
+                       {"live_status": "post_live"}, {"live_status": "not_live"}):
+            with self.subTest(fields=fields):
+                self.assertEqual(formats.summarize({**video, **fields}, YOUTUBE)["items"], 1)
 
     def test_vertical_videos_are_named_after_the_short_side(self):
         short = {"id": "x", "formats": [
@@ -203,7 +218,8 @@ class ArgumentsTest(unittest.TestCase):
     def test_download_args(self):
         args = formats.download_args(["yt-dlp"], "https://youtu.be/x", ["-f", "ba/b"],
                                      temp_dir=Path("/work/j1"), output_dir=Path("/out"))
-        self.assertEqual(args[:7], ["yt-dlp", "--no-playlist", "--flat-playlist", "-f", "ba/b",
+        self.assertEqual(args[:9], ["yt-dlp", "--no-playlist", "--flat-playlist",
+                                    "--break-match-filters", formats.LIVE_FILTER, "-f", "ba/b",
                                     "--embed-metadata", "--no-overwrites"])
         for option, value in (("-o", formats.OUTPUT_TEMPLATE), ("--print", formats.FILE_TEMPLATE)):
             self.assertEqual(args[args.index(option) + 1], value)
@@ -212,144 +228,6 @@ class ArgumentsTest(unittest.TestCase):
         self.assertIn("--no-quiet", args)  # --print would otherwise imply --quiet
         templates = [args[i + 1] for i, arg in enumerate(args) if arg == "--progress-template"]
         self.assertEqual(templates, [formats.DOWNLOAD_TEMPLATE, formats.POSTPROCESS_TEMPLATE])
-
-
-def download_line(progress, vcodec="avc1.4D400C", index=None, count=None):
-    return formats.DOWNLOAD_PREFIX + json.dumps(
-        {"progress": progress, "vcodec": vcodec, "index": index, "count": count})
-
-
-def postprocess_line(postprocessor, status="started", index=None, count=None):
-    return formats.POSTPROCESS_PREFIX + json.dumps(
-        {"progress": {"status": status, "postprocessor": postprocessor}, "index": index, "count": count})
-
-
-class ProgressTest(unittest.TestCase):
-    def test_downloading_video(self):
-        line = download_line({"status": "downloading", "downloaded_bytes": 108270, "total_bytes": 433081,
-                              "speed": 3145728.4, "eta": 36.6, "filename": "/w/j1/Me [x].f133.mp4"})
-        self.assertEqual(formats.parse_progress(line),
-                         formats.Progress("download", "video", 108270 / 433081, 3145728, 37))
-
-    def test_estimates_and_fragments(self):
-        estimate = download_line({"status": "downloading", "downloaded_bytes": 50,
-                                  "total_bytes_estimate": 200.0, "speed": None, "eta": None})
-        self.assertEqual(formats.parse_progress(estimate).progress, 0.25)
-        fragments = download_line({"status": "downloading", "downloaded_bytes": 10,
-                                   "fragment_index": 3, "fragment_count": 12})
-        self.assertEqual(formats.parse_progress(fragments).progress, 0.25)
-        unknown = download_line({"status": "downloading", "downloaded_bytes": 10})
-        self.assertIsNone(formats.parse_progress(unknown).progress)
-
-    def test_audio_part_and_finished(self):
-        line = download_line({"status": "finished", "downloaded_bytes": 309288, "total_bytes": 309288,
-                              "speed": 6493016.7}, vcodec="none")
-        self.assertEqual(formats.parse_progress(line), formats.Progress("download", "audio", 1.0, None, None))
-
-    def test_items_of_a_multi_item_post(self):
-        line = download_line({"status": "downloading", "downloaded_bytes": 1, "total_bytes": 4},
-                             index=2, count=3)
-        self.assertEqual(formats.parse_progress(line).detail, "2/3")
-        self.assertEqual(formats.parse_progress(postprocess_line("Merger", index=2, count=3)).detail, "2/3")
-        single = download_line({"status": "downloading", "downloaded_bytes": 1, "total_bytes": 4},
-                               index=1, count=1)
-        self.assertEqual(formats.parse_progress(single).detail, "video")
-
-    def test_postprocessing(self):
-        self.assertEqual(formats.parse_progress(postprocess_line("Merger")),
-                         formats.Progress("postprocess", "merge", None, None, None))
-        self.assertEqual(formats.parse_progress(postprocess_line("ExtractAudio")).detail, "extract")
-        self.assertIsNone(formats.parse_progress(postprocess_line("MoveFiles")).detail)
-        self.assertIsNone(formats.parse_progress(postprocess_line("Merger", status="finished")))
-
-    def test_other_lines_are_ignored(self):
-        for line in ("[download] Destination: /w/j1/Me [x].f133.mp4",
-                     "[Merger] Merging formats into \"/w/j1/Me [x].mp4\"",
-                     formats.DOWNLOAD_PREFIX + "{not json",
-                     formats.DOWNLOAD_PREFIX + "[1, 2]",
-                     download_line({"status": "error"}),
-                     download_line("NA"),
-                     ""):
-            with self.subTest(line=line):
-                self.assertIsNone(formats.parse_progress(line))
-                self.assertIsNone(formats.parse_final_path(line))
-
-    def test_final_path(self):
-        self.assertEqual(formats.parse_final_path(formats.FILE_PREFIX + '"/out/Me at the zoo [x].mp4"'),
-                         "/out/Me at the zoo [x].mp4")
-        self.assertEqual(formats.parse_final_path(formats.FILE_PREFIX + '"/out/\\u6d41 [x].mp3"'),
-                         "/out/流 [x].mp3")
-        self.assertIsNone(formats.parse_final_path(formats.FILE_PREFIX + "NA"))
-        self.assertIsNone(formats.parse_final_path(formats.FILE_PREFIX + '""'))
-
-
-class ErrorTest(unittest.TestCase):
-    def classify(self, error_line, code=PROBE_FAILED):
-        return formats.classify_error("WARNING: something harmless\n" + error_line + "\n", code)
-
-    def assertClassified(self, error_line, code, phase=PROBE_FAILED):
-        error = self.classify(error_line, phase)
-        self.assertEqual(error.code, code, error_line)
-        self.assertTrue(error.message.endswith("."), error.message)
-
-    def test_instagram_without_cookies(self):
-        stderr = (FIXTURES / "instagram-no-cookies.stderr").read_text(encoding="utf-8")
-        error = formats.classify_error(stderr, PROBE_FAILED)
-        self.assertEqual(error.code, LOGIN_REQUIRED)
-        self.assertIn("Instagram", error.message)
-
-    def test_login_required(self):
-        for line in (
-            "ERROR: [youtube] jNQXAC9IVRw: Sign in to confirm you’re not a bot. Use --cookies-from-browser "
-            "or --cookies for the authentication.",
-            "ERROR: [youtube] jNQXAC9IVRw: Sign in to confirm your age. This video may be inappropriate "
-            "for some users. Use --cookies-from-browser or --cookies for the authentication.",
-            "ERROR: [Instagram] C0x8Ql0Ps9W: This content is only available for registered users who "
-            "follow this account. Use --cookies, --cookies-from-browser, --username and --password",
-            "ERROR: [Instagram] C0x8Ql0Ps9W: The webpage request was redirected to the login page.",
-        ):
-            self.assertClassified(line, LOGIN_REQUIRED)
-
-    def test_unavailable(self):
-        for line in (
-            "ERROR: [youtube] jNQXAC9IVRw: Private video. Sign in if you've been granted access to this "
-            "video. Use --cookies-from-browser or --cookies for the authentication.",
-            "ERROR: [youtube] jNQXAC9IVRw: Video unavailable. This video has been removed by the uploader",
-            "ERROR: [youtube] jNQXAC9IVRw: Video unavailable. This video is no longer available because "
-            "the YouTube account associated with this video has been terminated.",
-            "ERROR: [youtube] jNQXAC9IVRw: Join this channel to get access to members-only content like "
-            "this video, and other exclusive perks.",
-            "ERROR: [youtube] jNQXAC9IVRw: The uploader has not made this video available in your country",
-            "ERROR: [youtube] jNQXAC9IVRw: Premieres in 2 hours",
-            "ERROR: [youtube] jNQXAC9IVRw: This video is DRM protected",
-            "ERROR: [Instagram] C0x8Ql0Ps9W: There is no video in this post",
-        ):
-            self.assertClassified(line, UNAVAILABLE)
-
-    def test_phase_codes(self):
-        missing_format = ("ERROR: [youtube] jNQXAC9IVRw: Requested format is not available. "
-                          "Use --list-formats for a list of available formats")
-        self.assertClassified(missing_format, PROBE_FAILED)
-        self.assertClassified(missing_format, DOWNLOAD_FAILED, phase=DOWNLOAD_FAILED)
-        network = ("ERROR: [youtube] jNQXAC9IVRw: Unable to download webpage: <urlopen error [Errno -3] "
-                   "Temporary failure in name resolution>")
-        self.assertIn("rete", self.classify(network).message)
-        rate_limited = "ERROR: [youtube] x: Unable to download webpage: HTTP Error 429: Too Many Requests"
-        self.assertIn("Troppe richieste", self.classify(rate_limited, DOWNLOAD_FAILED).message)
-
-    def test_specific_codes(self):
-        forbidden = self.classify("ERROR: unable to download video data: HTTP Error 403: Forbidden")
-        self.assertEqual(forbidden.code, DOWNLOAD_FAILED)
-        self.assertIn("aggiorna yt-dlp", forbidden.message)
-        self.assertClassified("ERROR: unable to write data: [Errno 28] No space left on device", NO_SPACE,
-                              phase=DOWNLOAD_FAILED)
-        self.assertClassified("ERROR: Unsupported URL: https://www.youtube.com/feed/history", UNSUPPORTED_URL)
-
-    def test_only_error_lines_count(self):
-        stderr = ("WARNING: [youtube] Sign in to confirm you’re not a bot\n"
-                  "ERROR: [youtube] jNQXAC9IVRw: something new\n")
-        self.assertEqual(formats.classify_error(stderr, DOWNLOAD_FAILED).code, DOWNLOAD_FAILED)
-        self.assertEqual(formats.classify_error("", PROBE_FAILED).message, "Analisi non riuscita.")
 
 
 if __name__ == "__main__":

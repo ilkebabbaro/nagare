@@ -291,13 +291,6 @@ class PureFunctionsTest(unittest.TestCase):
         self.assertIsNone(converter.parse_ffprobe(b"not json"))
         self.assertIsNone(converter.parse_ffprobe(b"[]"))
 
-    def test_ffmpeg_progress(self):
-        self.assertEqual(converter.ffmpeg_progress({"out_time_us": "5000000", "speed": "2.5x"}, 20.0), (0.25, 6))
-        self.assertEqual(converter.ffmpeg_progress({"out_time_us": "N/A", "speed": "N/A"}, 20.0), (None, None))
-        self.assertEqual(converter.ffmpeg_progress({"out_time_us": "5000000", "speed": "N/A"}, None), (None, None))
-        self.assertEqual(converter.ffmpeg_progress({"out_time_us": "25000000", "speed": "0x"}, 20.0), (1.0, None))
-        self.assertEqual(converter.ffmpeg_progress({"out_time_us": "-23220"}, 20.0), (0.0, None))
-
     def test_publish_never_replaces_a_file(self):
         with tempfile.TemporaryDirectory() as name:
             directory = Path(name)

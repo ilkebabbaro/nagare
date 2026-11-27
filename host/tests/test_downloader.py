@@ -131,6 +131,13 @@ class ProbeTest(DownloaderTestCase):
         with self.assertLogs("nagare_host.downloader", "WARNING"):
             self.assertFails(lambda: downloader.handle_probe(self.ctx, {"url": VIDEO_URL}), PROBE_FAILED)
 
+    def test_live_in_progress(self):
+        live = {**json.loads((FIXTURES / "youtube-probe.json").read_text()), "is_live": True,
+                "live_status": "is_live"}
+        self.scenario(stdout=[json.dumps(live)])
+        error = self.assertFails(lambda: downloader.handle_probe(self.ctx, {"url": VIDEO_URL}), UNSUPPORTED_URL)
+        self.assertEqual(error.message, formats.LIVE_MESSAGE)
+
     def test_refused_before_running_yt_dlp(self):
         for payload, code in (
             ({"url": "https://www.youtube.com/playlist?list=PL0123456789"}, UNSUPPORTED_URL),
@@ -198,6 +205,16 @@ class DownloadTest(DownloaderTestCase):
             reply = downloader.handle_download(self.ctx, {"url": POST_URL, "mode": "video", "height": 1080})
             final = self.events.final(reply["jobId"])
         self.assertEqual((final["status"], final["file"]), ("done", "Post [1].mp4"))
+
+    def test_live_in_progress(self):
+        # What yt-dlp does when the --break-match-filters filter rejects the video.
+        self.scenario(exit=formats.REJECTED_EXIT_STATUS, stdout=[
+            "[download] Lofi radio does not pass filter (" + formats.LIVE_FILTER + "), skipping ..",
+            "[info] Encountered a video that did not match filter, stopping due to --break-match-filter"])
+        final = self.events.final(self.download())
+        self.assertEqual(final["error"], {"code": UNSUPPORTED_URL, "message": formats.LIVE_MESSAGE})
+        self.assertIn(formats.LIVE_FILTER, self.record()["args"])
+        self.assertEqual(list((self.root / "work").iterdir()), [])
 
     def test_cancel(self):
         self.scenario(partial=["Me at the zoo [jNQXAC9IVRw].f133.mp4.part"], sleep=30,

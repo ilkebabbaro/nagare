@@ -1,15 +1,13 @@
-"""Pure helpers around yt-dlp: command lines, the MediaInfo summary, progress lines, error messages."""
+"""Pure helpers around yt-dlp: its command lines, and the MediaInfo summary of what a video offers."""
 
 import json
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qs, urlsplit
 
-from .errors import (DOWNLOAD_FAILED, LOGIN_REQUIRED, NO_SPACE, PROBE_FAILED, UNAVAILABLE,
-                     UNSUPPORTED_URL, HostError)
+from .errors import UNSUPPORTED_URL, HostError
 from .tools import JsRuntime
 from .validation import MediaUrl
 
@@ -20,8 +18,15 @@ MIN_HEIGHT, MAX_HEIGHT = 144, 4320
 OUTPUT_TEMPLATE = "%(title).150B [%(id)s].%(ext)s"
 SINGLE_MEDIA_MESSAGE = "Indirizzo non supportato: apri un singolo video o post."
 
-# Machine-readable stdout lines: a prefix, then JSON. The "|null" defaults keep the JSON valid
-# when a field is missing (yt-dlp would print "NA").
+# A live in progress never ends: refused by the probe, and by yt-dlp itself when downloading (a
+# media.download may come without a fresh probe). Ended lives (was_live, post_live) are fine.
+LIVE_MESSAGE = "Le dirette non si possono scaricare mentre sono in corso."
+LIVE_FILTER = "!is_live & live_status!=?is_live & live_status!=?is_upcoming"  # "?": unknown passes
+# yt-dlp's exit status when a --break-match-filters filter rejects a video.
+REJECTED_EXIT_STATUS = 101
+
+# Machine-readable stdout lines, parsed by progress.py: a prefix, then JSON. The "|null" defaults
+# keep the JSON valid when a field is missing (yt-dlp would print "NA").
 DOWNLOAD_PREFIX = "nagare-download "
 POSTPROCESS_PREFIX = "nagare-postprocess "
 FILE_PREFIX = "nagare-file "
@@ -87,7 +92,7 @@ def audio_selection(audio_format: str) -> list[str]:
 def download_args(base: list[str], url: str, selection: list[str], *, temp_dir: Path,
                   output_dir: Path) -> list[str]:
     return [
-        *base, "--no-playlist", "--flat-playlist", *selection,
+        *base, "--no-playlist", "--flat-playlist", "--break-match-filters", LIVE_FILTER, *selection,
         "--embed-metadata", "--no-overwrites",
         "-P", f"temp:{temp_dir}", "-P", f"home:{output_dir}", "-o", OUTPUT_TEMPLATE,
         # --print implies --quiet, which would send the postprocess lines to stderr.
@@ -113,6 +118,9 @@ def json_object(data: str | bytes) -> dict | None:
 def summarize(info: dict, media: MediaUrl) -> dict:
     """MediaInfo of docs/PROTOCOL.md: a few fields, no stream URLs, no format list."""
     entries = _media_entries(info)
+    if any(entry.get("is_live") is True or entry.get("live_status") in ("is_live", "is_upcoming")
+           for entry in entries):  # the same rule as LIVE_FILTER
+        raise HostError(UNSUPPORTED_URL, LIVE_MESSAGE)
     first = entries[0] if entries else {}
     return {
         "url": media.url,
@@ -120,7 +128,7 @@ def summarize(info: dict, media: MediaUrl) -> dict:
         "id": _text(info.get("id"), 64),
         "title": _text(info.get("title")) or _text(info.get("id"), 64) or media.url[:300],
         "uploader": _text(info.get("uploader") or info.get("channel")),
-        "duration": _whole(first.get("duration")) if len(entries) == 1 else None,
+        "duration": whole_number(first.get("duration")) if len(entries) == 1 else None,
         "thumbnail": _thumbnail(info.get("thumbnail") or first.get("thumbnail")),
         "items": len(entries),
         "video": _video_options(entries),
@@ -184,9 +192,9 @@ def _heights(entry: dict) -> dict[int, _Height]:
         if f.get("vcodec") == "none" or not isinstance(height, int) or height <= 0:
             continue
         previous = heights.get(height, _Height(None, None, None))
-        heights[height] = _Height(fps=_highest((_whole(f.get("fps")), previous.fps)),
+        heights[height] = _Height(fps=_highest((whole_number(f.get("fps")), previous.fps)),
                                   size=_estimate_size(f, best_audio),
-                                  width=_highest((_whole(f.get("width")), previous.width)))
+                                  width=_highest((whole_number(f.get("width")), previous.width)))
     return heights
 
 
@@ -208,10 +216,10 @@ def _has_audio(f: dict) -> bool:
 
 
 def _size(f: dict) -> int | None:
-    return _whole(f.get("filesize") or f.get("filesize_approx"))
+    return whole_number(f.get("filesize") or f.get("filesize_approx"))
 
 
-def _whole(value: object) -> int | None:
+def whole_number(value: object) -> int | None:
     """A non-negative number rounded to an integer (29.97 fps -> 30), else None."""
     if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value < 2**53:
         return None
@@ -237,118 +245,3 @@ def _thumbnail(value: object) -> str | None:
     if parts.netloc != parts.hostname or not _THUMBNAIL_HOST.fullmatch(parts.netloc):
         return None
     return value
-
-
-# ---- Progress --------------------------------------------------------------------------------
-
-@dataclass(frozen=True)
-class Progress:
-    """Job fields carried by one yt-dlp progress line."""
-    stage: str  # "download" | "postprocess"
-    detail: str | None
-    progress: float | None
-    speed: int | None
-    eta: int | None
-
-
-# yt-dlp postprocessors worth naming; the others (metadata, moving the file...) take a moment.
-_POSTPROCESS_DETAILS = {"Merger": "merge", "ExtractAudio": "extract"}
-
-
-def parse_progress(line: str) -> Progress | None:
-    """The job fields of a download or postprocess line; None for any other line."""
-    if line.startswith(DOWNLOAD_PREFIX):
-        record = json_object(line[len(DOWNLOAD_PREFIX):])
-        return _download_progress(record) if record else None
-    if line.startswith(POSTPROCESS_PREFIX):
-        record = json_object(line[len(POSTPROCESS_PREFIX):])
-        return _postprocess_progress(record) if record else None
-    return None
-
-
-def parse_final_path(line: str) -> str | None:
-    """The path of a finished file, printed once per file after it reached the output folder."""
-    if not line.startswith(FILE_PREFIX):
-        return None
-    try:
-        path = json.loads(line[len(FILE_PREFIX):])
-    except ValueError:
-        return None
-    return path if isinstance(path, str) and path else None
-
-
-def _download_progress(record: dict) -> Progress | None:
-    progress = record.get("progress")
-    status = progress.get("status") if isinstance(progress, dict) else None
-    if status not in ("downloading", "finished"):
-        return None
-    detail = _item_detail(record) or ("audio" if record.get("vcodec") == "none" else "video")
-    if status == "finished":
-        return Progress("download", detail, 1.0, None, None)
-    return Progress("download", detail, _fraction(progress), _whole(progress.get("speed")),
-                    _whole(progress.get("eta")))
-
-
-def _postprocess_progress(record: dict) -> Progress | None:
-    progress = record.get("progress")
-    if not isinstance(progress, dict) or progress.get("status") != "started":
-        return None
-    detail = _item_detail(record) or _POSTPROCESS_DETAILS.get(progress.get("postprocessor"))
-    return Progress("postprocess", detail, None, None, None)
-
-
-def _item_detail(record: dict) -> str | None:
-    """ "2/3" while downloading the items of a multi-item post. """
-    index, count = _whole(record.get("index")), _whole(record.get("count"))
-    return f"{index}/{count}" if index and count and count > 1 else None
-
-
-def _fraction(progress: dict) -> float | None:
-    done = _whole(progress.get("downloaded_bytes"))
-    total = _whole(progress.get("total_bytes")) or _whole(progress.get("total_bytes_estimate"))
-    if done is None or not total:  # fragmented downloads may only count fragments
-        done, total = _whole(progress.get("fragment_index")), _whole(progress.get("fragment_count"))
-    return min(done / total, 1.0) if done is not None and total else None
-
-
-# ---- Errors ----------------------------------------------------------------------------------
-
-# yt-dlp "ERROR:" lines -> (code, message). The first matching rule wins; a None code keeps the
-# caller's PROBE_FAILED or DOWNLOAD_FAILED. Order matters: "Private video. Sign in if..." must
-# stay unavailable, "Requested format is not available" is not a removed video.
-_ERROR_RULES = tuple((re.compile(pattern, re.IGNORECASE), code, message) for pattern, code, message in (
-    (r"not a bot", LOGIN_REQUIRED, "YouTube chiede di confermare che non sei un bot: riprova più tardi."),
-    (r"confirm your age|age-restricted", LOGIN_REQUIRED, "Video con limite d'età: YouTube richiede l'accesso."),
-    (r"\[instagram\S*\].*(?:log(?:ged)?[ -]?in|cookies|registered users)", LOGIN_REQUIRED,
-     "Instagram richiede l'accesso: entra in Instagram nel browser e consenti l'uso dei cookie."),
-    (r"private video|video is private", UNAVAILABLE, "Video privato."),
-    (r"members-only", UNAVAILABLE, "Video riservato ai membri del canale."),
-    (r"available in your country|geo restriction", UNAVAILABLE, "Contenuto non disponibile nel tuo paese."),
-    (r"live event will begin|premieres in", UNAVAILABLE, "La diretta non è ancora iniziata."),
-    (r"drm protected", UNAVAILABLE, "Contenuto protetto da DRM."),
-    (r"no video in this post|no video formats found", UNAVAILABLE, "Qui non c'è nessun video da scaricare."),
-    (r"requested format is not available", None, "Nessun formato scaricabile: aggiorna yt-dlp e riprova."),
-    (r"try again later|http error 429", None, "Troppe richieste: riprova più tardi."),
-    (r"video unavailable|is not available|has been removed|has been terminated", UNAVAILABLE,
-     "Contenuto rimosso o non disponibile."),
-    (r"unsupported url", UNSUPPORTED_URL, SINGLE_MEDIA_MESSAGE),
-    (r"http error 403", DOWNLOAD_FAILED, "Il server ha rifiutato il download: aggiorna yt-dlp e riprova."),
-    (r"no space left on device", NO_SPACE, "Spazio su disco esaurito."),
-    (r"unable to download (?:webpage|api)|urlopen error|transporterror|timed out|name resolution"
-     r"|network is unreachable|connection (?:refused|reset)", None,
-     "Connessione non riuscita: controlla la rete e riprova."),
-))
-_FALLBACK_MESSAGES = {PROBE_FAILED: "Analisi non riuscita.", DOWNLOAD_FAILED: "Download non riuscito."}
-
-
-def error_lines(stderr: str) -> str:
-    return "\n".join(line for line in stderr.splitlines() if line.startswith("ERROR:"))
-
-
-def classify_error(stderr: str, code: str) -> HostError:
-    """The HostError for a failed run; `code` (PROBE_FAILED or DOWNLOAD_FAILED) unless a rule is more precise."""
-    errors = error_lines(stderr)
-    for pattern, rule_code, message in _ERROR_RULES:
-        if pattern.search(errors):
-            return HostError(rule_code or code, message)
-    return HostError(code, _FALLBACK_MESSAGES[code])

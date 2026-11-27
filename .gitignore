@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Signing material: never commit
+keys/
+*.pem
+*.crx
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store

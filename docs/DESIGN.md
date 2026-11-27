@@ -1,0 +1,89 @@
+# Design
+
+Minimalismo giapponese: **ma** (間, il vuoto come elemento della composizione), **kanso** (簡素,
+togliere il superfluo), **shibui** (渋い, bellezza sobria). L'interfaccia ricorda carta e pietra:
+superfici piatte, filetti sottili, molto spazio, un solo colore d'accento usato con parsimonia.
+
+## Temi
+
+Il tema segue il sistema (`prefers-color-scheme`) e si può forzare dall'intestazione
+(auto → chiaro → scuro). Si applica con `data-theme="light"` o `data-theme="dark"` su `<html>`;
+senza attributo valgono le media query, così non c'è alcun lampo al caricamento.
+
+### Chiaro: bianco osso
+
+| Token | Valore | Uso |
+|---|---|---|
+| `--bg` | `#F3EFE7` | fondo, bianco osso |
+| `--surface` | `#FAF8F3` | superfici in rilievo: campi, card |
+| `--sunken` | `#EAE5DB` | aree incassate, binari delle barre |
+| `--line` | `#DCD5C8` | filetti da 1 px |
+| `--ink` | `#2A2926` | testo principale, inchiostro sumi |
+| `--ink-2` | `#5F5B54` | testo secondario |
+| `--ink-3` | `#8E897F` | etichette, segnaposto |
+| `--accent` | `#B4432E` | shu (朱, vermiglione): azione primaria, progresso, focus |
+| `--on-accent` | `#FBF8F2` | testo sull'accento |
+| `--ok` | `#5E7D5B` | completato, verde muschio |
+| `--danger` | `#A63D30` | errori |
+
+### Scuro: grigio Campovolo
+
+Il grigio Campovolo è un grigio pieno, neutro, non metallico (approssimazione digitale ≈ `#D0D0D0`).
+Il tema scuro è costruito sulla sua gamma: il fondo nelle tonalità profonde del Campovolo, il
+Campovolo puro come testo secondario, il bianco osso come testo principale. I due temi si specchiano.
+
+| Token | Valore | Uso |
+|---|---|---|
+| `--bg` | `#47494B` | fondo, Campovolo in ombra |
+| `--surface` | `#515356` | superfici in rilievo |
+| `--sunken` | `#3E4042` | aree incassate |
+| `--line` | `#5E6063` | filetti |
+| `--ink` | `#F3EFE7` | testo principale, bianco osso |
+| `--ink-2` | `#D0D0D0` | testo secondario, Campovolo |
+| `--ink-3` | `#A3A5A8` | etichette |
+| `--accent` | `#E58A73` | shu schiarito per il fondo grigio |
+| `--on-accent` | `#2A2926` | testo sull'accento |
+| `--ok` | `#9DBB98` | completato |
+| `--danger` | `#F09A8A` | errori |
+
+Contrasto minimo WCAG AA: testo 4.5:1, componenti e indicatori di focus 3:1. I valori sono un punto
+di partenza: vanno verificati e, se serve, ritoccati restando nella stessa famiglia.
+
+## Tipografia
+
+- Solo font di sistema, nessun font remoto: `system-ui, "Noto Sans", "Noto Sans JP", sans-serif`.
+  Numeri con `font-variant-numeric: tabular-nums`.
+- Scala: 11 · 12 · 13 · 15 · 18 px. Pesi 400 e 500, mai grassetti pesanti.
+- Etichette di sezione piccole, spaziate (`letter-spacing: 0.08em`), colore `--ink-3`.
+- Accenti giapponesi decorativi, piccoli e discreti (`aria-hidden="true"`): 流 marchio,
+  取 scarica, 変 converti, 録 attività.
+
+## Spazio e forme
+
+- Griglia da 4 px: 4 · 8 · 12 · 16 · 24 · 32 · 48.
+- Raggi piccoli: 3 px per campi e bottoni, 6 px per le card. Nessuna ombra: si separa con lo spazio
+  e con filetti da 1 px.
+- Popup largo 380 px, margini generosi: il contenuto respira.
+- Movimento: 160 ms `ease-out`, solo opacità e trasformazioni; nullo con
+  `prefers-reduced-motion: reduce`.
+
+## Componenti
+
+- **Bottone primario**: pieno `--accent`, testo `--on-accent`. Uno solo per vista.
+- **Bottone secondario**: testo `--ink`, filetto `--line`, oppure senza bordo (fantasma).
+- **Campo**: fondo `--surface`, filetto `--line`, focus con anello `--accent` da 2 px.
+- **Selettore segmentato** (Video | Audio) e **chip** per risoluzioni e formati: filetto sottile;
+  la scelta attiva è inchiostro pieno.
+- **Barra di progresso**: alta 2 px, binario `--sunken`, riempimento `--accent`; quando è
+  indeterminata un breve segmento scorre lentamente.
+- **Riga job**: titolo su una riga con ellissi; sotto fase · percentuale · velocità · tempo
+  residuo; azioni a icona (annulla, mostra nella cartella).
+- **Stati vuoti**: una frase breve, molto spazio, un carattere decorativo.
+
+## Icone
+
+- **Icona dell'estensione**: quadrato arrotondato nel Campovolo scuro; un tratto verticale bianco
+  osso, come una pennellata, che scende e termina in una goccia (flusso → file); un piccolo punto
+  shu, come un sigillo hanko. Leggibile a 16 px.
+- **Icone dell'interfaccia**: SVG costruiti via DOM (`createElementNS`), tratto 1.5 px,
+  `currentColor`.

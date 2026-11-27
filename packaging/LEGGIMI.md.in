@@ -1,0 +1,83 @@
+# Nagare @VERSION@ per @BROWSER@
+
+Nagare scarica video e audio da YouTube e Instagram, nelle risoluzioni che ogni video offre davvero,
+e converte i tuoi file nei formati audio e video classici. L'estensione è solo l'interfaccia: il
+lavoro lo fa un piccolo componente locale in Python che usa yt-dlp e ffmpeg. Tutto resta sul tuo
+computer.
+
+## 1. Estrai il pacchetto
+
+Dalla cartella in cui hai scaricato l'archivio, estrailo in una cartella da tenere, per esempio la
+tua home:
+
+```sh
+tar -xzf @BUNDLE@.tar.gz -C ~
+cd ~/@BUNDLE@
+```
+
+Non cancellare la cartella dopo l'installazione: serve per caricare, aggiornare e disinstallare
+Nagare.
+
+## 2. Installa il componente locale
+
+```sh
+./install/install.sh
+```
+
+L'installer è già impostato per @BROWSER@, nativo o Flatpak (`@FLATPAK_APP@`): controlla i
+requisiti, scrive solo nella tua home, non usa mai `sudo` e mostra ogni comando che modifica il
+sistema. Rieseguirlo aggiorna l'installazione; `./install/install.sh --help` elenca le opzioni.
+
+Servono:
+
+- Python 3.11 o più recente;
+- ffmpeg e ffprobe: `brew install ffmpeg` su Bazzite e Fedora Atomic, `sudo dnf install ffmpeg-free`
+  su Fedora, `sudo apt install ffmpeg` su Debian e Ubuntu;
+- yt-dlp e deno: se mancano, l'installer propone di scaricare le release ufficiali e ne verifica lo
+  SHA-256;
+- solo per @BROWSER@ Flatpak, systemd con il gestore utente attivo (`systemctl --user`).
+
+Con @BROWSER@ Flatpak l'installer chiede anche di consentire la sola lettura della cartella
+`extension`: il permesso vale dal successivo avvio, quindi chiudi e riapri @BROWSER@ prima di
+caricare l'estensione.
+
+## 3. Carica l'estensione in @BROWSER@
+
+@LOAD_STEPS@
+
+## Dove finiscono i file
+
+| Cosa | Dove |
+|---|---|
+| Video, audio e file convertiti | `~/Scaricati/Nagare` (la cartella Download del sistema) |
+| Componente locale | `~/.local/share/nagare/host` |
+| yt-dlp e deno scaricati dall'installer | `~/.local/share/nagare/bin` |
+| Configurazione | `~/.config/nagare/host.json` |
+| Manifest per @BROWSER@ nativo | `@NATIVE_HOSTS@/com.nagare.host.json` |
+| Manifest per @BROWSER@ Flatpak | `@FLATPAK_HOSTS@/com.nagare.host.json` |
+| Relay e socket, solo Flatpak | `~/.var/app/@FLATPAK_APP@/data/nagare/` |
+| Unità systemd utente, solo Flatpak | `~/.config/systemd/user/nagare-host.socket`, `nagare-host@.service` |
+
+Nagare non sovrascrive mai un file esistente. Per scaricare altrove aggiungi
+`"outputDir": "/percorso/assoluto"` a `~/.config/nagare/host.json`.
+
+## Aggiornare e disinstallare
+
+- **Aggiornare Nagare**: estrai il nuovo pacchetto, esegui il suo `./install/install.sh` e carica
+  di nuovo l'estensione come al punto 3; poi puoi cancellare la cartella della versione precedente.
+- **Aggiornare yt-dlp**, quando i download da YouTube iniziano a fallire: pulsante **Aggiorna**
+  accanto a yt-dlp nel popup se l'ha scaricato l'installer, altrimenti il gestore di pacchetti del
+  sistema.
+- **Disinstallare**: `./install/uninstall.sh` rimuove componente locale, manifest, relay, unità
+  systemd, strumenti scaricati, configurazione e cache, per tutti i browser. I file scaricati e
+  convertiti restano dove sono. Poi togli l'estensione da `@EXTENSIONS_PAGE@`.
+
+## Se qualcosa non va
+
+- **«Componente locale non installato»**: esegui `./install/install.sh` e riavvia @BROWSER@.
+- **«Componente locale non raggiungibile»** con @BROWSER@ Flatpak: controlla il socket con
+  `systemctl --user status nagare-host.socket` e, se non è attivo, riesegui l'installer.
+- **Log** con @BROWSER@ Flatpak: `journalctl --user -u 'nagare-host@*'`.
+
+Usa Nagare solo per contenuti che hai il diritto di scaricare e rispetta i termini di servizio di
+YouTube e Instagram.

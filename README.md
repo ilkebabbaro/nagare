@@ -53,7 +53,7 @@ stampa il primo, con `--gecko` il secondo.
 Dalla cartella del progetto (o di un [pacchetto](#pacchetti) estratto):
 
 ```sh
-./install/install.sh
+bash install/install.sh
 ```
 
 Lo script controlla i requisiti, installa il componente locale e lo collega ai browser trovati. Scrive
@@ -153,12 +153,12 @@ YouTube cambia spesso: quando i download iniziano a fallire, aggiorna yt-dlp.
 deno scaricato dall'installer si aggiorna con `~/.local/share/nagare/bin/deno upgrade`.
 
 Per aggiornare Nagare stesso: aggiorna la cartella del progetto (o estrai il nuovo pacchetto),
-riesegui `./install/install.sh` e ricarica l'estensione dalla pagina delle estensioni del browser.
+riesegui `bash install/install.sh` e ricarica l'estensione dalla pagina delle estensioni del browser.
 
 ## Disinstallazione
 
 ```sh
-./install/uninstall.sh
+bash install/uninstall.sh
 ```
 
 Rimuove Nagare da **tutti** i browser: componente locale, manifest, relay, unità systemd, strumenti
@@ -184,7 +184,7 @@ stessa versione dà gli stessi byte (`SOURCE_DATE_EPOCH` imposta la data dei fil
 Chi riceve un archivio:
 
 1. lo estrae dove vuole tenerlo (il browser carica l'estensione da lì: non va spostato dopo);
-2. dalla cartella estratta esegue `./install/install.sh`, che configura il browser del pacchetto;
+2. dalla cartella estratta esegue `bash install/install.sh`, che configura il browser del pacchetto;
 3. carica l'estensione come descritto in [Caricare l'estensione](#caricare-lestensione).
 
 ## Architettura in breve
@@ -229,14 +229,14 @@ systemd.
 
 ## Risoluzione dei problemi
 
-- **«Componente locale non installato»**: esegui `./install/install.sh` (con `--browser` se il
+- **«Componente locale non installato»**: esegui `bash install/install.sh` (con `--browser` se il
   browser non è stato rilevato) e riapri il popup.
 - **«Componente locale non autorizzato»**: l'ID dell'estensione caricata non è quello nel manifest.
   Carica la cartella `extension` del progetto o del pacchetto senza modificarne il manifest e
   riesegui l'installer.
 - **«Componente locale da aggiornare»**: estensione e componente locale non sono allineati, di
   solito perché il progetto è stato aggiornato senza rieseguire l'installer. Esegui di nuovo
-  `./install/install.sh`.
+  `bash install/install.sh`.
 - **«Componente locale non raggiungibile»** con un browser Flatpak: controlla il socket con
   `systemctl --user status nagare-host.socket` e, se non è attivo, riesegui l'installer.
 - **«Instagram richiede l'accesso: accedi a Instagram nel browser e scegli «Consenti accesso» in
@@ -272,7 +272,7 @@ docs/        architettura, protocollo e design: il contratto tra i moduli
 
 - Test del componente locale: `python3 -m unittest discover -s host/tests -t host` dalla radice.
 - Dopo una modifica all'estensione basta ricaricarla dalla pagina delle estensioni; dopo una
-  modifica a `host/` riesegui `./install/install.sh`, che ne installa una copia.
+  modifica a `host/` riesegui `bash install/install.sh`, che ne installa una copia.
 - Per provare l'installer senza toccare la tua home: imposta `HOME` e le variabili `XDG_*` su una
   cartella temporanea e aggiungi `NAGARE_SKIP_SYSTEM=1`, che mostra i comandi `systemctl` e
   `flatpak` senza eseguirli.

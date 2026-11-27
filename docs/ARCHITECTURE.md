@@ -88,7 +88,7 @@ LEGGIMI.md            istruzioni brevi per quel browser
 ```
 
 `install/browser` contiene una riga con il valore predefinito di `--browser`: chi scarica il
-pacchetto di Chrome esegue `./install/install.sh` e configura Chrome. Nel repository il file non
+pacchetto di Chrome esegue `bash install/install.sh` e configura Chrome. Nel repository il file non
 esiste e il predefinito è il rilevamento automatico. Per Firefox il pacchetto contiene anche
 `nagare-<versione>-firefox.xpi`, da firmare. Per i Chromium l'estensione si carica come «decompressa»
 dalla cartella `extension/` (fuori dagli store Chrome, Edge e Brave bloccano i `.crx` non firmati da

@@ -110,6 +110,7 @@ docs/                          [contratto]  ARCHITECTURE.md, PROTOCOL.md, DESIGN
 | `downloader.py` | host-media | `media.probe`, `media.download`, `tools.update` |
 | `presets.py` | host-media | funzione pura: target di conversione → argomenti ffmpeg |
 | `uploads.py` | host-media | ricezione a blocchi del file da convertire |
+| `publish.py` | host-media | spostamento dei risultati nella cartella di destinazione: nome riservato in modo esclusivo, mai seguire link, mai sovrascrivere |
 | `converter.py` | host-media | `convert.begin`, `convert.chunk`, `convert.commit`, esecuzione di ffmpeg |
 
 ## API interna dell'host

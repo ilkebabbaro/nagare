@@ -1,10 +1,8 @@
 """convert.begin, convert.chunk, convert.commit: a file arrives in chunks, then ffmpeg converts it."""
 
 import functools
-import itertools
 import json
 import logging
-import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +13,7 @@ from .context import Context
 from .errors import CONVERT_FAILED, NO_SPACE, TOO_LARGE, UPLOAD_INVALID, HostError
 from .jobs import Job
 from .progress import FfmpegProgress, float_or_none
+from .publish import publish
 from .uploads import Upload, base64_length
 from .validation import get_enum, get_int, get_str, safe_filename
 
@@ -133,8 +132,10 @@ def _convert(ctx: Context, job: Job) -> None:
     output_args = presets.output_args(target, job.data["quality"], _encoders(ffmpeg))
 
     ctx.config.ensure_dirs()
-    partial = ctx.config.output_dir / f".{job.id}.part"  # hidden until it is complete
+    # Written in the private work folder, then published: the output folder is not trusted.
+    partial = ctx.config.work_dir / f"convert-{job.id}.part"
     job.add_cleanup(lambda: partial.unlink(missing_ok=True))
+    limit = _output_limit(ctx.config)
     reader = FfmpegProgress(facts.duration)
 
     def on_line(line: str) -> None:
@@ -144,7 +145,7 @@ def _convert(ctx: Context, job: Job) -> None:
 
     result = proc.run_streaming(job, [
         ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
-        *_INPUT_GUARD, "-i", str(upload.path), *output_args, "-n", str(partial),
+        *_INPUT_GUARD, "-i", str(upload.path), *output_args, "-fs", str(limit), "-n", str(partial),
     ], on_line)
     job.raise_if_cancelled()
     if result.returncode != 0:
@@ -152,10 +153,22 @@ def _convert(ctx: Context, job: Job) -> None:
         if "No space left on device" in result.stderr_tail:
             raise HostError(NO_SPACE, "Spazio su disco esaurito.")
         raise HostError(CONVERT_FAILED, "Conversione non riuscita: il file potrebbe essere danneggiato.")
+    # At the limit ffmpeg stops writing and still succeeds: the file would be cut short.
+    if partial.stat().st_size >= limit:
+        raise HostError(NO_SPACE, "Spazio su disco insufficiente: il file convertito sarebbe troppo grande.")
 
-    final = publish(partial, ctx.config.output_dir, Path(job.data["name"]).stem, target)
+    final = publish(partial, ctx.config.output_dir, f"{Path(job.data['name']).stem}.{target}")
     job.data["path"] = str(final)
     job.update(progress=1.0, file=final.name)
+
+
+def _output_limit(config: Config) -> int:
+    """The most the converted file may take: a small input can expand a lot (Opus to WAV, or a
+    crafted file), and it must fit where it is written and where it is published."""
+    free = min(shutil.disk_usage(config.work_dir).free, shutil.disk_usage(config.output_dir).free)
+    if free <= SPACE_MARGIN:
+        raise HostError(NO_SPACE, "Spazio su disco insufficiente per convertire questo file.")
+    return free - SPACE_MARGIN
 
 
 def _probe(ctx: Context, path: Path) -> MediaFacts:
@@ -196,21 +209,3 @@ def _encoders(ffmpeg: str) -> frozenset[str]:
     if captured.returncode != 0:
         raise HostError(CONVERT_FAILED, "ffmpeg non risponde: impossibile preparare la conversione.")
     return presets.parse_encoders(captured.stdout.decode("utf-8", "replace"))
-
-
-def publish(partial: Path, directory: Path, stem: str, ext: str) -> Path:
-    """Names the finished file "<stem>.<ext>", or "<stem> (1).<ext>"... never replacing a file."""
-    for index in itertools.count():
-        final = directory / (f"{stem}.{ext}" if index == 0 else f"{stem} ({index}).{ext}")
-        try:
-            # O_EXCL claims the name atomically; the rename then replaces only this empty claim.
-            # Unlike os.link, it also works where hard links do not (FAT and exFAT drives).
-            os.close(os.open(final, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644))
-        except FileExistsError:
-            continue
-        try:
-            os.replace(partial, final)
-        except OSError:
-            final.unlink(missing_ok=True)
-            raise
-        return final

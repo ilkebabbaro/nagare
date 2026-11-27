@@ -11,7 +11,8 @@ from .context import Context
 from .cookies import Cookie, cookie_file, parse_cookies
 from .errors import DOWNLOAD_FAILED, PROBE_FAILED, UNSUPPORTED, UNSUPPORTED_URL, HostError
 from .jobs import Job
-from .tools import is_private
+from .publish import publish
+from .tools import is_private, read_version
 from .validation import MediaUrl, get_enum, get_int, get_str, validate_media_url
 
 log = logging.getLogger(__name__)
@@ -59,7 +60,7 @@ def handle_tools_update(ctx: Context, payload: dict) -> dict:
     if not is_private(ytdlp, ctx.config):
         raise HostError(UNSUPPORTED, "Questo yt-dlp è del sistema: aggiornalo con il gestore dei pacchetti.")
     updated = proc.run_capture([ytdlp.path, "--ignore-config", "-U"], timeout=UPDATE_TIMEOUT)
-    version = _version(ytdlp.path) if updated.returncode == 0 else None
+    version = read_version(ytdlp.path) if updated.returncode == 0 else None
     if version is None:
         log.warning("yt-dlp -U failed (exit status %s): %s", updated.returncode,
                     ytdlp_errors.error_lines(updated.stderr))
@@ -68,31 +69,24 @@ def handle_tools_update(ctx: Context, payload: dict) -> dict:
     return {"version": version}
 
 
-def _version(ytdlp: str) -> str | None:
-    captured = proc.run_capture([ytdlp, "--version"], timeout=30, max_stdout=4096)
-    words = captured.stdout.decode("utf-8", "replace").split()
-    return words[0][:64] if captured.returncode == 0 and words else None
-
-
 def _download(ctx: Context, job: Job, url: str, selection: list[str], cookies: list[Cookie]) -> None:
     ctx.config.ensure_dirs()
-    temp_dir = ctx.config.work_dir / job.id  # yt-dlp's partial files: deleted whatever happens
-    temp_dir.mkdir(mode=0o700)
-    job.add_cleanup(lambda: shutil.rmtree(temp_dir, ignore_errors=True))
-    files: list[str] = []
+    job_dir = ctx.config.work_dir / job.id  # yt-dlp's only folder, deleted whatever happens
+    job_dir.mkdir(mode=0o700)
+    job.add_cleanup(lambda: shutil.rmtree(job_dir, ignore_errors=True))
+    names: list[str] = []
 
     def on_line(line: str) -> None:
         if (path := progress.parse_final_path(line)) is not None:
-            files.append(path)
+            names.append(Path(path).name)  # only the name: the file must be in job_dir
         elif (update := progress.parse_progress(line)) is not None:
             job.update(**dataclasses.asdict(update))
 
     with _cookie_path(ctx, cookies) as cookie_path:
-        args = formats.download_args(_base_args(ctx, cookie_path), url, selection,
-                                     temp_dir=temp_dir, output_dir=ctx.config.output_dir)
+        args = formats.download_args(_base_args(ctx, cookie_path), url, selection, job_dir=job_dir)
         result = proc.run_streaming(job, args, on_line)
     job.raise_if_cancelled()
-    if not files:
+    if not names:
         if result.returncode == formats.REJECTED_EXIT_STATUS:  # stopped by LIVE_FILTER
             raise HostError(UNSUPPORTED_URL, formats.LIVE_MESSAGE)
         log.warning("yt-dlp download failed (exit status %s): %s", result.returncode,
@@ -100,9 +94,9 @@ def _download(ctx: Context, job: Job, url: str, selection: list[str], cookies: l
         raise ytdlp_errors.classify_error(result.stderr_tail, DOWNLOAD_FAILED)
     if result.returncode != 0:  # e.g. the photos of a mixed post: the videos did arrive
         log.warning("yt-dlp finished with errors: %s", ytdlp_errors.error_lines(result.stderr_tail))
-    first = Path(files[0])  # a multi-item post shows its first file
-    job.data["path"] = str(first)
-    job.update(progress=1.0, file=first.name)
+    published = [publish(job_dir / name, ctx.config.output_dir, name) for name in names]
+    job.data["path"] = str(published[0])  # a multi-item post shows its first file
+    job.update(progress=1.0, file=published[0].name)
 
 
 def _single_media(payload: dict) -> MediaUrl:

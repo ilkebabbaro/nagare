@@ -21,7 +21,7 @@ class ErrorTest(unittest.TestCase):
         stderr = (FIXTURES / "instagram-no-cookies.stderr").read_text(encoding="utf-8")
         error = ytdlp_errors.classify_error(stderr, PROBE_FAILED)
         self.assertEqual(error.code, LOGIN_REQUIRED)
-        self.assertIn("Instagram", error.message)
+        self.assertIn("«Consenti accesso»", error.message)  # the button that shares the cookies
 
     def test_login_required(self):
         for line in (

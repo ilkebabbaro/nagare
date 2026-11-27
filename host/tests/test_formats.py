@@ -184,8 +184,7 @@ class ArgumentsTest(unittest.TestCase):
         base = formats.base_args("yt-dlp", "ffmpeg", None, None)
         url = "https://www.youtube.com/watch?v=-flag-like"
         for args in (formats.probe_args(base, url),
-                     formats.download_args(base, url, formats.audio_selection("mp3"),
-                                           temp_dir=Path("/w/j1"), output_dir=Path("/out"))):
+                     formats.download_args(base, url, formats.audio_selection("mp3"), job_dir=Path("/w/j1"))):
             self.assertEqual(args[-2:], ["--", url])
             self.assertEqual(args.count(url), 1)
 
@@ -199,12 +198,14 @@ class ArgumentsTest(unittest.TestCase):
             "-f", "bv*[height<=1080]+ba/b[height<=1080]/wv*+ba/w",
             "-S", "lang,height,vcodec:h264,acodec:aac",
             "--merge-output-format", "mp4", "--remux-video", "mp4",
+            "-o", "%(title).150B [%(id)s] %(resolution)s.%(ext)s",
         ])
 
     def test_mkv_takes_the_best_codec(self):
         self.assertEqual(formats.video_selection(720, "mkv"), [
             "-f", "bv*[height<=720]+ba/b[height<=720]/wv*+ba/w",
             "--merge-output-format", "mkv", "--remux-video", "mkv",
+            "-o", formats.VIDEO_OUTPUT,
         ])
 
     def test_audio_prefers_a_source_that_needs_no_re_encoding(self):
@@ -213,18 +214,18 @@ class ArgumentsTest(unittest.TestCase):
         for audio_format, selector in expected.items():
             with self.subTest(audio_format=audio_format):
                 self.assertEqual(formats.audio_selection(audio_format),
-                                 ["-f", selector, "-x", "--audio-format", audio_format, "--audio-quality", "0"])
+                                 ["-f", selector, "-x", "--audio-format", audio_format, "--audio-quality", "0",
+                                  "-o", "%(title).150B [%(id)s].%(ext)s"])
 
     def test_download_args(self):
-        args = formats.download_args(["yt-dlp"], "https://youtu.be/x", ["-f", "ba/b"],
-                                     temp_dir=Path("/work/j1"), output_dir=Path("/out"))
+        args = formats.download_args(["yt-dlp"], "https://youtu.be/x", ["-f", "ba/b"], job_dir=Path("/work/j1"))
         self.assertEqual(args[:9], ["yt-dlp", "--no-playlist", "--flat-playlist",
                                     "--break-match-filters", formats.LIVE_FILTER, "-f", "ba/b",
                                     "--embed-metadata", "--no-overwrites"])
-        for option, value in (("-o", formats.OUTPUT_TEMPLATE), ("--print", formats.FILE_TEMPLATE)):
-            self.assertEqual(args[args.index(option) + 1], value)
-        self.assertIn("temp:/work/j1", args)
-        self.assertIn("home:/out", args)
+        self.assertNotIn("-o", args)  # the name comes with the selection
+        self.assertEqual(args[args.index("--print") + 1], formats.FILE_TEMPLATE)
+        # One folder for everything, the private one: no temp: path, no output folder.
+        self.assertEqual([arg for arg in args if arg.startswith(("home:", "temp:"))], ["home:/work/j1"])
         self.assertIn("--no-quiet", args)  # --print would otherwise imply --quiet
         templates = [args[i + 1] for i, arg in enumerate(args) if arg == "--progress-template"]
         self.assertEqual(templates, [formats.DOWNLOAD_TEMPLATE, formats.POSTPROCESS_TEMPLATE])

@@ -37,13 +37,13 @@ record = {{"args": args}}
 if "--cookies" in args:
     record["cookies"] = pathlib.Path(args[args.index("--cookies") + 1]).read_text()
 (here / "record.json").write_text(json.dumps(record))
-paths = {{arg.split(":", 1)[0]: arg.split(":", 1)[1] for arg in args if arg.startswith(("home:", "temp:"))}}
+home = next((arg[len("home:"):] for arg in args if arg.startswith("home:")), "")  # where it writes it all
 for name in scenario.get("partial", []):
-    pathlib.Path(paths["temp"], name).write_bytes(b"partial")
+    pathlib.Path(home, name).write_bytes(b"partial")
 for name in scenario.get("create", []):
-    pathlib.Path(paths["home"], name).write_bytes(b"media")
+    pathlib.Path(home, name).write_bytes(b"media")
 for line in scenario.get("stdout", []):
-    print(line.replace("{{home}}", paths.get("home", "")), flush=True)
+    print(line.replace("{{home}}", home), flush=True)
 sys.stderr.write(scenario.get("stderr", ""))
 time.sleep(scenario.get("sleep", 0))
 sys.exit(scenario.get("exit", 0))
@@ -181,7 +181,26 @@ class DownloadTest(DownloaderTestCase):
         self.assertEqual(list((self.root / "work").iterdir()), [])  # partial files removed
         args = self.record()["args"]
         self.assertIn("bv*[height<=240]+ba/b[height<=240]/wv*+ba/w", args)
-        self.assertIn(f"temp:{self.root / 'work' / job_id}", args)
+        self.assertIn(f"home:{self.root / 'work' / job_id}", args)
+        self.assertNotIn(str(self.root / "out"), " ".join(args))  # yt-dlp never sees the output folder
+
+    def test_links_planted_in_the_output_folder_are_not_followed(self):
+        # Other apps may write the output folder. When yt-dlp worked there, these two links made it
+        # overwrite any file (its metadata step writes "<name>.temp.mp4") and publish a private one.
+        name = "Me at the zoo [jNQXAC9IVRw] 320x240.mp4"
+        temp_name = name.replace(".mp4", ".temp.mp4")
+        victim, private = self.root / "victim.txt", self.root / "private.mp4"
+        victim.write_bytes(b"victim")
+        private.write_bytes(b"private")
+        out = self.root / "out"
+        (out / name).symlink_to(private)
+        (out / temp_name).symlink_to(victim)
+        self.scenario(create=[temp_name, name], stdout=[formats.FILE_PREFIX + json.dumps("{home}/" + name)])
+        final = self.events.final(self.download())
+        self.assertEqual((victim.read_bytes(), private.read_bytes()), (b"victim", b"private"))
+        self.assertEqual((final["status"], final["file"]), ("done", name.replace(".mp4", " (1).mp4")))
+        self.assertEqual((out / final["file"]).read_bytes(), b"media")
+        self.assertTrue((out / name).is_symlink() and (out / temp_name).is_symlink())
 
     def test_audio_download(self):
         self.scenario(create=["Me at the zoo [jNQXAC9IVRw].opus"],
@@ -205,6 +224,13 @@ class DownloadTest(DownloaderTestCase):
             reply = downloader.handle_download(self.ctx, {"url": POST_URL, "mode": "video", "height": 1080})
             final = self.events.final(reply["jobId"])
         self.assertEqual((final["status"], final["file"]), ("done", "Post [1].mp4"))
+
+    def test_vertical_8k(self):
+        name = "Short [x] 4320x7680.mp4"
+        self.scenario(create=[name], stdout=[formats.FILE_PREFIX + json.dumps("{home}/" + name)])
+        final = self.events.final(self.download(height=7680))  # the long side of a vertical 8K video
+        self.assertEqual((final["status"], final["file"]), ("done", name))
+        self.assertIn("bv*[height<=7680]+ba/b[height<=7680]/wv*+ba/w", self.record()["args"])
 
     def test_live_in_progress(self):
         # What yt-dlp does when the --break-match-filters filter rejects the video.
@@ -237,6 +263,7 @@ class DownloadTest(DownloaderTestCase):
             ({"url": VIDEO_URL, "mode": "both"}, BAD_REQUEST),
             ({"url": VIDEO_URL, "mode": "video"}, BAD_REQUEST),
             ({"url": VIDEO_URL, "mode": "video", "height": 100}, BAD_REQUEST),
+            ({"url": VIDEO_URL, "mode": "video", "height": 7681}, BAD_REQUEST),
             ({"url": VIDEO_URL, "mode": "video", "height": 240, "container": "avi"}, BAD_REQUEST),
             ({"url": VIDEO_URL, "mode": "audio", "audioFormat": "ogg"}, BAD_REQUEST),
             ({"url": VIDEO_URL, "mode": "audio", "title": "t" * 301}, BAD_REQUEST),
@@ -315,6 +342,37 @@ class LiveTest(unittest.TestCase):
                          if stream["codec_type"] in ("video", "audio")]
                 self.assertEqual(",".join(media), codecs)
         self.assertEqual(list((self.root / "work").iterdir()), [])
+
+    def test_each_resolution_is_its_own_file(self):
+        def download(height):
+            reply = downloader.handle_download(self.ctx, {"url": VIDEO_URL, "mode": "video", "height": height})
+            final = self.events.final(reply["jobId"])
+            self.assertEqual(final["status"], "done", final["error"])
+            return final["file"]
+
+        first, other, again = download(240), download(144), download(240)
+        self.assertEqual((first, other, again), ("Me at the zoo [jNQXAC9IVRw] 320x240.mp4",
+                                                 "Me at the zoo [jNQXAC9IVRw] 192x144.mp4",
+                                                 "Me at the zoo [jNQXAC9IVRw] 320x240 (1).mp4"))
+        self.assertEqual(sorted(path.name for path in (self.root / "out").iterdir()), sorted((first, other, again)))
+
+    def test_links_planted_in_the_output_folder_are_not_followed(self):
+        # The security review's case: yt-dlp would take the link to a private video for the file
+        # already downloaded, and its metadata step would remux it through the ".temp.mp4" link.
+        name = "Me at the zoo [jNQXAC9IVRw] 320x240.mp4"
+        victim, private = self.root / "victim.txt", self.root / "private.mp4"
+        victim.write_bytes(b"victim")
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i",
+                        "testsrc2=d=1:s=320x240", str(private)], check=True)
+        private_video = private.read_bytes()
+        out = self.root / "out"
+        out.mkdir()
+        (out / name).symlink_to(private)
+        (out / name.replace(".mp4", ".temp.mp4")).symlink_to(victim)
+        reply = downloader.handle_download(self.ctx, {"url": VIDEO_URL, "mode": "video", "height": 240})
+        final = self.events.final(reply["jobId"])
+        self.assertEqual((victim.read_bytes(), private.read_bytes()), (b"victim", private_video))
+        self.assertEqual((final["status"], final["file"]), ("done", name.replace(".mp4", " (1).mp4")))
 
     def test_cancel(self):
         slow = self.root / "slow-yt-dlp"  # slow enough to be canceled halfway

@@ -117,9 +117,14 @@ class ConversionTest(ConverterTestCase):
         subprocess.run([*run, "-f", "lavfi", "-i", "testsrc2=d=1:s=321x241:r=25", "-f", "lavfi", "-i", "sine=d=1",
                         "-c:v", "libx264", "-c:a", "aac", str(cls.inputs / "clip.mkv")], check=True)
         # An audio file with cover art: the picture is a video stream, but not a video.
-        subprocess.run([*run, "-f", "lavfi", "-i", "sine=d=1", "-f", "lavfi", "-i", "testsrc2=s=64x64:d=1",
-                        "-frames:v", "1", "-map", "0", "-map", "1", "-c:v", "mjpeg", "-disposition:v",
-                        "attached_pic", str(cls.inputs / "song.mp3")], check=True)
+        cover = cls.inputs / "cover.png"
+        subprocess.run([*run, "-f", "lavfi", "-i", "testsrc2=s=64x64", "-frames:v", "1", str(cover)], check=True)
+        subprocess.run([*run, "-f", "lavfi", "-i", "sine=d=1", "-i", str(cover), "-map", "0", "-map", "1",
+                        "-c:v", "mjpeg", "-disposition:v", "attached_pic", str(cls.inputs / "song.mp3")],
+                       check=True)
+        assert converter.parse_ffprobe(subprocess.run(
+            [FFPROBE, "-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json",
+             str(cls.inputs / "song.mp3")], capture_output=True, check=True).stdout).duration > 0.9
 
     def test_video_to_every_video_target(self):
         expected = {"mp4": ("mp4", "h264", "aac"), "mkv": ("matroska", "h264", "aac"),
@@ -169,6 +174,26 @@ class ConversionTest(ConverterTestCase):
         self.assertFails(lambda: converter.handle_chunk(
             self.ctx, {"jobId": job_id, "offset": len(data), "data": b64(b"x")}), UPLOAD_INVALID)
         self.assertEqual(self.events.final(job_id)["status"], "done")
+
+    def test_links_planted_in_the_output_folder_are_not_followed(self):
+        private = self.root / "private.mp4"
+        private.write_bytes(b"private")
+        (self.root / "out" / "clip.mp4").symlink_to(private)
+        final = self.convert(self.inputs / "clip.mkv", "mp4")
+        self.assertEqual((final["status"], final["file"]), ("done", "clip (1).mp4"))
+        self.assertEqual(private.read_bytes(), b"private")
+
+    def test_output_is_bounded_by_free_space(self):
+        # A small file can grow a lot: one second of MP3 is about 88 KB of WAV.
+        free = mock.Mock(free=converter.SPACE_MARGIN + 60_000)
+        with (mock.patch.object(converter.shutil, "disk_usage", return_value=free),
+              mock.patch.object(converter.proc, "run_streaming", wraps=converter.proc.run_streaming) as ffmpeg):
+            final = self.convert(self.inputs / "song.mp3", "wav")
+        args = ffmpeg.call_args.args[1]
+        self.assertEqual(args[args.index("-fs") + 1], "60000")  # ffmpeg stops writing there
+        self.assertEqual(final["error"]["code"], NO_SPACE)
+        self.assertEqual(self.leftovers(), [])
+        self.assertEqual(list((self.root / "out").iterdir()), [])
 
     def test_audio_only_file_to_video_target(self):
         final = self.convert(self.inputs / "song.mp3", "mp4")
@@ -290,22 +315,6 @@ class PureFunctionsTest(unittest.TestCase):
                          converter.MediaFacts(None, has_video=False, has_audio=True))
         self.assertIsNone(converter.parse_ffprobe(b"not json"))
         self.assertIsNone(converter.parse_ffprobe(b"[]"))
-
-    def test_publish_never_replaces_a_file(self):
-        with tempfile.TemporaryDirectory() as name:
-            directory = Path(name)
-            (directory / "clip.mp4").write_bytes(b"old")
-            (directory / "clip (1).mp4").write_bytes(b"older")
-            partial = directory / ".j1.part"
-            partial.write_bytes(b"new")
-            final = converter.publish(partial, directory, "clip", "mp4")
-            self.assertEqual(final.name, "clip (2).mp4")
-            self.assertEqual(final.read_bytes(), b"new")
-            self.assertEqual((directory / "clip.mp4").read_bytes(), b"old")
-            self.assertFalse(partial.exists())
-            with self.assertRaises(FileNotFoundError):
-                converter.publish(directory / ".missing.part", directory, "other", "mp4")
-            self.assertFalse((directory / "other.mp4").exists())  # the claimed name is released
 
 
 if __name__ == "__main__":

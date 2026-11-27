@@ -13,9 +13,12 @@ from .validation import MediaUrl
 
 VIDEO_CONTAINERS = ("mp4", "mkv")
 AUDIO_FORMATS = ("mp3", "m4a", "opus", "flac", "wav")
-MIN_HEIGHT, MAX_HEIGHT = 144, 4320
+MIN_HEIGHT, MAX_HEIGHT = 144, 7680  # 7680: the long side of a vertical 8K video
 
-OUTPUT_TEMPLATE = "%(title).150B [%(id)s].%(ext)s"
+# Video names carry the resolution ("1280x720"), so another resolution of the same video is a new
+# file rather than the one already downloaded. Audio names differ by their extension already.
+VIDEO_OUTPUT = "%(title).150B [%(id)s] %(resolution)s.%(ext)s"
+AUDIO_OUTPUT = "%(title).150B [%(id)s].%(ext)s"
 SINGLE_MEDIA_MESSAGE = "Indirizzo non supportato: apri un singolo video o post."
 
 # A live in progress never ends: refused by the probe, and by yt-dlp itself when downloading (a
@@ -76,25 +79,27 @@ def probe_args(base: list[str], url: str) -> list[str]:
 
 
 def video_selection(height: int, container: str) -> list[str]:
-    """Streams at the chosen height or the best one below it; the smallest ones if all are taller."""
+    """Streams at the chosen height or the best one below it (the smallest if all are taller), and the name."""
     selector = f"bv*[height<={height}]+ba/b[height<={height}]/wv*+ba/w"
     # For mp4, height comes before codec: H.264 and AAC win only among streams of the same height.
     sort = ["-S", "lang,height,vcodec:h264,acodec:aac"] if container == "mp4" else []
-    return ["-f", selector, *sort, "--merge-output-format", container, "--remux-video", container]
+    return ["-f", selector, *sort, "--merge-output-format", container, "--remux-video", container,
+            "-o", VIDEO_OUTPUT]
 
 
 def audio_selection(audio_format: str) -> list[str]:
     codec = _AUDIO_SOURCE_CODECS.get(audio_format)
     selector = f"ba[acodec^={codec}]/ba/b" if codec else "ba/b"
-    return ["-f", selector, "-x", "--audio-format", audio_format, "--audio-quality", "0"]
+    return ["-f", selector, "-x", "--audio-format", audio_format, "--audio-quality", "0", "-o", AUDIO_OUTPUT]
 
 
-def download_args(base: list[str], url: str, selection: list[str], *, temp_dir: Path,
-                  output_dir: Path) -> list[str]:
+def download_args(base: list[str], url: str, selection: list[str], *, job_dir: Path) -> list[str]:
+    """yt-dlp works only in the job's private folder (home, and so temp): the output folder may
+    hold links planted by other apps, which yt-dlp would follow. The host publishes the result."""
     return [
         *base, "--no-playlist", "--flat-playlist", "--break-match-filters", LIVE_FILTER, *selection,
         "--embed-metadata", "--no-overwrites",
-        "-P", f"temp:{temp_dir}", "-P", f"home:{output_dir}", "-o", OUTPUT_TEMPLATE,
+        "-P", f"home:{job_dir}",
         # --print implies --quiet, which would send the postprocess lines to stderr.
         "--no-quiet", "--newline",
         "--progress-template", DOWNLOAD_TEMPLATE,

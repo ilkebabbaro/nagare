@@ -64,6 +64,25 @@ class ErrorTest(unittest.TestCase):
         rate_limited = "ERROR: [youtube] x: Unable to download webpage: HTTP Error 429: Too Many Requests"
         self.assertIn("Troppe richieste", self.classify(rate_limited, DOWNLOAD_FAILED).message)
 
+    def test_every_network_wording(self):
+        # One line per alternative of the network rule: a line matching several of them at once
+        # would keep passing if any single alternative were dropped (found by mutation testing).
+        for line in (
+            "ERROR: [youtube] x: Unable to download webpage: HTTP Error 502: Bad Gateway",
+            "ERROR: [youtube] x: Unable to download API page: HTTP Error 500: Internal Server Error",
+            "ERROR: [youtube] x: <urlopen error [Errno 101]>",
+            "ERROR: [youtube] x: TransportError: read failed",
+            "ERROR: [youtube] x: The read operation timed out",
+            "ERROR: [youtube] x: [Errno -3] Temporary failure in name resolution",
+            "ERROR: [youtube] x: [Errno 101] Network is unreachable",
+            "ERROR: [youtube] x: [Errno 111] Connection refused",
+            "ERROR: [youtube] x: [Errno 104] Connection reset by peer",
+        ):
+            with self.subTest(line=line):
+                error = self.classify(line, DOWNLOAD_FAILED)
+                self.assertEqual(error.code, DOWNLOAD_FAILED)
+                self.assertIn("rete", error.message)
+
     def test_specific_codes(self):
         forbidden = self.classify("ERROR: unable to download video data: HTTP Error 403: Forbidden")
         self.assertEqual(forbidden.code, DOWNLOAD_FAILED)

@@ -14,6 +14,7 @@ import {
 import { byId, fillTexts, h, showMessage } from '../shared/dom.js';
 import { formatBytes, formatDuration } from '../shared/format.js';
 import { showHostStatus } from '../shared/host-status.js';
+import { icon } from '../shared/icons.js';
 import { mountJobList } from '../shared/job-list.js';
 import { STR, messageFor } from '../shared/strings.js';
 import { setupTheme } from '../shared/theme.js';
@@ -42,7 +43,9 @@ const ui = {
   jobs: byId('jobs'),
   jobsEmpty: byId('jobs-empty'),
   clearButton: byId('clear-button'),
+  converter: byId('converter'),
   converterButton: byId('converter-button'),
+  footer: byId('footer'),
   folder: byId('folder'),
   ytdlp: byId('ytdlp'),
   ytdlpVersion: byId('ytdlp-version'),
@@ -58,6 +61,7 @@ let probeCount = 0;     // only the newest analysis may change the view
 
 fillTexts(document, STR);
 ui.url.placeholder = STR.download.urlPlaceholder;
+ui.converterButton.append(icon('external'));
 setupTheme(ui.themeButton);
 mountJobList(ui.jobs, showActivity);
 bindEvents();
@@ -74,9 +78,11 @@ async function start() {
   ]);
   settings = saved;
   renderFormatOptions();
-  ui.downloader.hidden = !status.connected;
+  // Without the local component neither downloads nor conversions can work.
+  for (const part of [ui.downloader, ui.converter, ui.footer]) part.hidden = !status.connected;
   if (!status.connected) return;
   showYtdlp(status.hello.tools.ytdlp);
+  ui.url.focus(); // the first focus belongs to the address, never to a button further down
   await prefillFromActiveTab();
 }
 
@@ -130,10 +136,7 @@ async function updateYtdlp() {
 async function prefillFromActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const url = tab?.url ?? '';
-  if (!detectSite(url)) {
-    ui.url.focus();
-    return;
-  }
+  if (!detectSite(url)) return;
   ui.url.value = url;
   if (await showInstagramNote(url)) return; // "Consenti accesso" comes first
   if (isMediaPage(url)) analyse();

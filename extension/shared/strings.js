@@ -105,10 +105,8 @@ export const STR = {
   },
 
   footer: {
-    converter: 'Convertitore',
     folder: 'Cartella',
-    open: 'Apri',
-    openFolder: 'Apri la cartella',
+    openFolder: 'Apri cartella',
     ytdlp: 'yt-dlp',
     update: 'Aggiorna',
     updating: 'Aggiornamento…',
@@ -118,6 +116,9 @@ export const STR = {
   converter: {
     pageTitle: 'Convertitore · Nagare',
     title: 'Convertitore',
+    summary: 'Converti file audio e video del computer.',
+    open: 'Apri il convertitore',
+    newTab: 'in una nuova scheda',
     intro: 'Converti file audio e video nei formati classici. I file restano sul tuo computer.',
     drop: 'Trascina qui i file audio o video',
     or: 'oppure',

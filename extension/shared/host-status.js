@@ -79,9 +79,8 @@ function folderFacts(outputDir) {
   const open = h('button', {
     class: 'button button-ghost',
     type: 'button',
-    'aria-label': STR.footer.openFolder,
     onclick: () => openFolder().catch((error) => showMessage(message, messageFor(error), true)),
-  }, STR.footer.open);
+  }, STR.footer.openFolder);
   return [
     h('dl', { class: 'facts' }, h('div', null,
       h('dt', null, STR.footer.folder),

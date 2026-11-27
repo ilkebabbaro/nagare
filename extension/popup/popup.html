@@ -83,13 +83,21 @@
         <span data-text="activity.empty"></span>
       </p>
     </section>
+
+    <section class="section" id="converter" aria-labelledby="converter-title">
+      <h2 class="label" id="converter-title">
+        <span class="kanji" lang="ja" aria-hidden="true">変</span>
+        <span data-text="converter.title"></span>
+      </h2>
+      <p class="hint" data-text="converter.summary"></p>
+      <button class="button converter-button" id="converter-button" type="button">
+        <span data-text="converter.open"></span>
+        <span class="visually-hidden" data-text="converter.newTab"></span>
+      </button>
+    </section>
   </main>
 
-  <footer class="popup-footer">
-    <button class="button button-ghost converter-link" id="converter-button" type="button">
-      <span class="kanji" lang="ja" aria-hidden="true">変</span>
-      <span data-text="footer.converter"></span>
-    </button>
+  <footer class="popup-footer" id="footer" hidden>
     <div id="folder" hidden></div>
     <dl class="facts" id="ytdlp" hidden>
       <div>

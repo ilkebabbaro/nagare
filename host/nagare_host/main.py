@@ -7,7 +7,7 @@ import sys
 from typing import BinaryIO
 
 from . import __version__
-from .config import load_config
+from .config import load_config, sweep_work_dir
 from .context import Context
 from .handlers import HANDLERS
 from .jobs import JobManager
@@ -26,6 +26,7 @@ def main() -> int:
     config = load_config()
     try:
         config.ensure_dirs()
+        sweep_work_dir(config.work_dir)
     except OSError as error:
         log.warning("cannot prepare the folders: %s", error)
     server = Server(HANDLERS, reader, writer, config.limits)

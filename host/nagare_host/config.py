@@ -4,6 +4,8 @@ import json
 import logging
 import os
 import re
+import shutil
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +15,8 @@ log = logging.getLogger(__name__)
 # JavaScript runtimes yt-dlp can use for YouTube, in order of preference.
 JS_RUNTIMES = ("deno", "node", "quickjs", "bun")
 _TOOL_KEYS = ("ytdlp", "ffmpeg", "ffprobe")
+# Work entries untouched for this long were left by a host that got killed.
+STALE_WORK_SECONDS = 24 * 3600
 
 # A user-dirs.dirs line, e.g.  XDG_DOWNLOAD_DIR="$HOME/Scaricati"
 _DOWNLOAD_DIR_LINE = re.compile(r'\s*XDG_DOWNLOAD_DIR\s*=\s*"(.*)"\s*')
@@ -45,6 +49,49 @@ class Config:
         # mkdir leaves an existing folder as it is, but temporary files (cookies too) must stay private.
         if self.work_dir.stat().st_mode & 0o077:
             self.work_dir.chmod(0o700)
+
+
+def sweep_work_dir(work_dir: Path, *, max_age: float = STALE_WORK_SECONDS) -> int:
+    """Deletes what killed hosts left in the work folder; returns how many entries went.
+
+    Several hosts may run at once (one per Flatpak connection), so only entries untouched for
+    max_age seconds go, and symbolic links are removed, never followed.
+    """
+    if work_dir.is_symlink():
+        log.warning("the work folder is a symbolic link: not swept")
+        return 0
+    cutoff = time.time() - max_age
+    removed = failed = 0
+    with os.scandir(work_dir) as entries:
+        for entry in entries:
+            try:
+                if _last_change(entry) >= cutoff:
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    shutil.rmtree(entry.path)
+                else:
+                    os.unlink(entry.path)
+                removed += 1
+            except FileNotFoundError:
+                continue  # another host removed it meanwhile
+            except OSError:
+                failed += 1
+    # Counts only: entry names may tell which media the user handled.
+    if removed:
+        log.info("removed %d stale entries from the work folder", removed)
+    if failed:
+        log.warning("could not remove %d stale entries from the work folder", failed)
+    return removed
+
+
+def _last_change(entry: os.DirEntry) -> float:
+    """The newest modification time in an entry, looking inside folders without following links."""
+    newest = entry.stat(follow_symlinks=False).st_mtime
+    if entry.is_dir(follow_symlinks=False):
+        for root, dirs, files in os.walk(entry.path):  # os.walk does not follow links by default
+            for name in dirs + files:
+                newest = max(newest, os.lstat(os.path.join(root, name)).st_mtime)
+    return newest
 
 
 def load_config(env: Mapping[str, str] = os.environ) -> Config:

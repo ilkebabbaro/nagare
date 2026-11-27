@@ -2,10 +2,11 @@ import json
 import os
 import stat
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
-from nagare_host.config import Config, Limits, load_config
+from nagare_host.config import STALE_WORK_SECONDS, Config, Limits, load_config, sweep_work_dir
 
 
 class LoadConfigTest(unittest.TestCase):
@@ -103,6 +104,59 @@ class EnsureDirsTest(unittest.TestCase):
             mask = os.umask(0)
             os.umask(mask)
             self.assertEqual(stat.S_IMODE(config.output_dir.stat().st_mode), 0o755 & ~mask)
+
+
+class SweepWorkDirTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.work = self.root / "work"
+        self.work.mkdir()
+        self.outside = self.root / "keep.txt"  # what planted links point to: must survive
+        self.outside.write_text("user data")
+
+    def age(self, *paths: Path) -> None:
+        """Makes entries look untouched for longer than the limit (after creating their contents)."""
+        old = time.time() - STALE_WORK_SECONDS - 60
+        for path in paths:
+            os.utime(path, (old, old), follow_symlinks=False)
+
+    def test_removes_only_stale_entries(self):
+        w = self.work
+        (w / "upload-old").write_text("x")
+        (w / "cookies-old").mkdir()
+        (w / "cookies-old" / "cookies.txt").write_text("sessionid")
+        (w / "job-old").mkdir()
+        (w / "job-old" / "link").symlink_to(self.outside)
+        (w / "link-old").symlink_to(self.outside)
+        (w / "upload-recent").write_text("x")
+        (w / "job-busy").mkdir()
+        (w / "job-busy" / "part").write_text("x")  # still being written by a live host
+        self.age(w / "upload-old", w / "cookies-old/cookies.txt", w / "cookies-old", w / "job-old/link",
+                 w / "job-old", w / "link-old", w / "job-busy")
+
+        with self.assertLogs("nagare_host.config", "INFO") as logs:
+            self.assertEqual(sweep_work_dir(w), 4)
+        self.assertEqual(sorted(path.name for path in w.iterdir()), ["job-busy", "upload-recent"])
+        self.assertTrue((w / "job-busy" / "part").exists())
+        self.assertEqual(self.outside.read_text(), "user data")
+        self.assertEqual(logs.output, ["INFO:nagare_host.config:removed 4 stale entries from the work folder"])
+
+    def test_nothing_stale_logs_nothing(self):
+        (self.work / "upload-recent").write_text("x")
+        with self.assertNoLogs("nagare_host.config"):
+            self.assertEqual(sweep_work_dir(self.work), 0)
+
+    def test_a_linked_work_folder_is_not_swept(self):
+        target = self.root / "elsewhere"
+        target.mkdir()
+        (target / "old").write_text("x")
+        self.age(target / "old")
+        (self.root / "linked-work").symlink_to(target)
+        with self.assertLogs("nagare_host.config", "WARNING"):
+            self.assertEqual(sweep_work_dir(self.root / "linked-work"), 0)
+        self.assertTrue((target / "old").exists())
 
 
 if __name__ == "__main__":

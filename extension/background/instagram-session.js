@@ -22,11 +22,25 @@ export async function withInstagramCookies(payload) {
   delete forwarded.cookies;
   if (detectSite(forwarded.url) !== SITE.INSTAGRAM) return forwarded;
   if (!(await chrome.permissions.contains(INSTAGRAM_PERMISSIONS))) return forwarded;
-  const cookies = (await chrome.cookies.getAll({ domain: 'instagram.com' }))
+  const cookies = (await readInstagramCookies())
     .map(toProtocolCookie)
     .filter(isAcceptable)
     .slice(0, MAX_COOKIES);
   return cookies.length > 0 ? { ...forwarded, cookies } : forwarded;
+}
+
+/**
+ * The cookies Instagram keeps for itself: unpartitioned, as a site's own cookies are.
+ * Firefox with first-party isolation refuses the query until it names the first party.
+ */
+async function readInstagramCookies() {
+  const details = { domain: 'instagram.com' };
+  try {
+    return await chrome.cookies.getAll(details);
+  } catch (error) {
+    if (!String(error?.message).includes('firstPartyDomain')) throw error;
+    return chrome.cookies.getAll({ ...details, firstPartyDomain: 'instagram.com' });
+  }
 }
 
 /** A chrome.cookies.Cookie in the shape of the protocol. */

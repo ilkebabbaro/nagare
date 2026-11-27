@@ -1,0 +1,18 @@
+{
+  "key": null,
+  "minimum_chrome_version": null,
+  "background": {
+    "service_worker": null,
+    "scripts": ["background/service-worker.js"],
+    "type": "module"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{3da2637c-4642-4243-9707-7aa5f11a6a36}",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  }
+}

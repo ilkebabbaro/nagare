@@ -65,7 +65,13 @@ Firefox usa una variante del manifest generata in fase di build e un proprio ID.
   configurati (una riga `ListenStream=` per browser) e avvia lo stesso `nagare-host@.service`.
 - **Firefox**: manifest con `background.scripts` (non `service_worker`),
   `browser_specific_settings.gecko.id` = `{3da2637c-4642-4243-9707-7aa5f11a6a36}`, senza `key` né
-  `minimum_chrome_version`. Il codice dell'estensione resta unico per tutti i browser. Firefox
+  `minimum_chrome_version`. Le differenze stanno in `packaging/firefox/manifest.overlay.json`, una
+  JSON Merge Patch (RFC 7386: gli oggetti si fondono, `null` cancella, array e valori sostituiscono)
+  applicata al manifest Chromium in fase di build. Versione minima Firefox 140, la prima che
+  accetta `data_collection_permissions`, dichiarato `none`: l'estensione non invia dati a nessuno,
+  i cookie di Instagram vanno solo al componente locale. Il codice dell'estensione resta unico per
+  tutti i browser (Firefox legge l'errore di disconnessione da `port.error` e, con l'isolamento
+  first-party attivo, chiede i cookie con `firstPartyDomain`). Firefox
   stabile accetta solo componenti aggiuntivi firmati: per distribuirlo fuori dallo store va firmato
   su AMO come «non in elenco» (firma automatica); senza firma si carica solo in via temporanea da
   `about:debugging`.

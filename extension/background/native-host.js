@@ -8,14 +8,16 @@ import { ProtocolError } from './errors.js';
 
 const IDLE_DISCONNECT_MS = 60_000;
 
-/** Chromium explains a failed connectNative only through these runtime.lastError texts. */
+/** Browsers explain a failed connectNative only through these texts. */
 const CODES_BY_DISCONNECT_REASON = new Map([
   ['Specified native messaging host not found.', ERROR.HOST_MISSING],
   ['Access to the specified native messaging host is forbidden.', ERROR.HOST_FORBIDDEN],
+  // Firefox gives this one text both for a missing manifest and for one that does not allow us.
+  [`No such native application ${HOST_NAME}`, ERROR.HOST_MISSING],
 ]);
 
 /**
- * Maps the runtime.lastError text of a closed native port to a protocol error.
+ * Maps the error text of a closed native port to a protocol error.
  * @param {string | undefined} reason
  * @returns {ProtocolError}
  */
@@ -113,8 +115,11 @@ export class NativeHost {
     if (this.#port) return this.#port;
     const port = chrome.runtime.connectNative(HOST_NAME);
     port.onMessage.addListener((message) => this.#receive(message));
-    // lastError can be read only inside the disconnect listener.
-    port.onDisconnect.addListener(() => this.#lost(port, chrome.runtime.lastError?.message));
+    // Chromium puts the reason in runtime.lastError, readable only inside this listener;
+    // Firefox puts it in port.error.
+    port.onDisconnect.addListener(() => {
+      this.#lost(port, chrome.runtime.lastError?.message ?? port.error?.message);
+    });
     this.#port = port;
     return port;
   }

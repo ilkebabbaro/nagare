@@ -1,0 +1,32 @@
+{
+ "_type": "playlist",
+ "id": "CsynthPost1",
+ "title": "Post by nagare.tests",
+ "uploader": "Nagare Tests",
+ "channel": "nagare.tests",
+ "entries": [
+  {
+   "_type": "video",
+   "id": "3100000000000000001",
+   "title": "Video by nagare.tests",
+   "duration": 12.6,
+   "thumbnail": "https://scontent.cdninstagram.com/v/t51.2885-15/item1.jpg?stp=dst-jpg_e35&oh=00_synthetic&oe=67000000",
+   "formats": [
+    {"format_id": "dash-audio", "ext": "m4a", "protocol": "http_dash_segments", "vcodec": "none", "acodec": "mp4a.40.2", "filesize": 200000},
+    {"format_id": "1", "ext": "mp4", "protocol": "https", "height": 720, "width": 720},
+    {"format_id": "dash-1080", "ext": "mp4", "protocol": "http_dash_segments", "vcodec": "avc1.640028", "acodec": "none", "height": 1080, "width": 1080, "fps": 30, "filesize": 4000000}
+   ]
+  },
+  null,
+  {
+   "_type": "video",
+   "id": "3100000000000000003",
+   "title": "Video by nagare.tests",
+   "duration": 5.0,
+   "formats": [
+    {"format_id": "2", "ext": "mp4", "protocol": "https", "height": 640, "width": 640, "filesize": 900000},
+    {"format_id": "3", "ext": "mp4", "protocol": "https", "height": 1080, "width": 1080, "filesize": 2000000}
+   ]
+  }
+ ]
+}

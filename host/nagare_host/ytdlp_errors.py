@@ -13,7 +13,7 @@ _ERROR_RULES = tuple((re.compile(pattern, re.IGNORECASE), code, message) for pat
     (r"not a bot", LOGIN_REQUIRED, "YouTube chiede di confermare che non sei un bot: riprova più tardi."),
     (r"confirm your age|age-restricted", LOGIN_REQUIRED, "Video con limite d'età: YouTube richiede l'accesso."),
     (r"\[instagram\S*\].*(?:log(?:ged)?[ -]?in|cookies|registered users)", LOGIN_REQUIRED,
-     "Instagram richiede l'accesso: accedi a Instagram in Opera e scegli «Consenti accesso» in Nagare."),
+     "Instagram richiede l'accesso: accedi a Instagram nel browser e scegli «Consenti accesso» in Nagare."),
     (r"private video|video is private", UNAVAILABLE, "Video privato."),
     (r"members-only", UNAVAILABLE, "Video riservato ai membri del canale."),
     (r"available in your country|geo restriction", UNAVAILABLE, "Contenuto non disponibile nel tuo paese."),

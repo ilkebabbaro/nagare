@@ -1,0 +1,90 @@
+/*
+ * Design tokens (docs/DESIGN.md): palettes, type, space, shape and motion.
+ * Light is bone white, dark is Campovolo grey. Without data-theme the system preference
+ * chooses; data-theme="light" or "dark" on <html> forces one, so nothing flashes on load.
+ * Colours differ from the first draft in DESIGN.md only where WCAG AA required it:
+ * text 4.5:1, control outlines and focus 3:1.
+ */
+
+:root {
+  color-scheme: light;
+
+  --bg: #F3EFE7;
+  --surface: #FAF8F3;
+  --sunken: #EAE5DB;
+  --line: #DCD5C8;          /* hairline rules: decorative */
+  --line-strong: #8A857B;   /* outlines of controls */
+  --ink: #2A2926;
+  --ink-2: #57534C;
+  --ink-3: #6F6A62;
+  --accent: #B4432E;        /* shu vermilion */
+  --on-accent: #FBF8F2;
+  --ok: #557253;
+  --danger: #A63D30;
+
+  --font: system-ui, "Noto Sans", "Noto Sans CJK JP", "Noto Sans JP", sans-serif;
+  --font-kanji: "Noto Sans CJK JP", "Noto Sans JP", sans-serif;
+  --font-mono: ui-monospace, "Noto Sans Mono", monospace;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 18px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius: 3px;
+  --radius-card: 6px;
+  --motion: 160ms ease-out;
+}
+
+/* The dark palette is written twice, for the system preference and for the forced theme:
+   CSS cannot join a media query and a selector in one rule. Keep the two blocks identical. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --bg: #444648;
+    --surface: #4C4E51;
+    --sunken: #3B3D3F;
+    --line: #57595C;
+    --line-strong: #A3A5A8;
+    --ink: #F3EFE7;
+    --ink-2: #D0D0D0;
+    --ink-3: #BFC1C3;
+    --accent: #E58A73;
+    --on-accent: #2A2926;
+    --ok: #A0BE9B;
+    --danger: #F2A395;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #444648;
+  --surface: #4C4E51;
+  --sunken: #3B3D3F;
+  --line: #57595C;
+  --line-strong: #A3A5A8;
+  --ink: #F3EFE7;
+  --ink-2: #D0D0D0;
+  --ink-3: #BFC1C3;
+  --accent: #E58A73;
+  --on-accent: #2A2926;
+  --ok: #A0BE9B;
+  --danger: #F2A395;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion: 0s;
+  }
+}

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nagare</title>
+  <link rel="stylesheet" href="../shared/tokens.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="popup.css">
+  <!-- Render-blocking: the first frame waits until the script has set texts and theme. -->
+  <script type="module" src="popup.js" blocking="render"></script>
+</head>
+<body>
+  <header class="app-header">
+    <p class="brand"><span class="brand-mark kanji" lang="ja" aria-hidden="true">流</span>Nagare</p>
+    <button class="icon-button" id="theme-button" type="button"></button>
+  </header>
+
+  <main class="popup">
+    <div id="host-status" hidden></div>
+
+    <section class="section" id="downloader" aria-labelledby="downloader-title">
+      <h2 class="label" id="downloader-title">
+        <span class="kanji" lang="ja" aria-hidden="true">取</span>
+        <span data-text="download.title"></span>
+      </h2>
+
+      <form class="url-form" id="url-form" novalidate>
+        <label class="visually-hidden" for="url" data-text="download.urlLabel"></label>
+        <input class="field" id="url" type="url" autocomplete="off" spellcheck="false">
+        <button class="button" type="submit" data-text="download.analyse"></button>
+      </form>
+      <div class="progress" id="probe-progress" role="progressbar" aria-labelledby="probe-message" hidden><span></span></div>
+      <p class="hint" id="probe-message" hidden></p>
+
+      <div class="notice" id="instagram-note" hidden>
+        <p class="hint" data-text="instagram.note"></p>
+        <button class="button allow-button" id="allow-button" type="button" data-text="instagram.allow"></button>
+      </div>
+
+      <div class="choices" id="choices" hidden>
+        <div class="media" id="media"></div>
+
+        <fieldset class="segmented" id="mode">
+          <legend class="visually-hidden" data-text="download.mode"></legend>
+          <label class="option"><input type="radio" name="mode" value="video"><span data-text="download.video"></span></label>
+          <label class="option"><input type="radio" name="mode" value="audio"><span data-text="download.audio"></span></label>
+        </fieldset>
+
+        <div class="choices" id="video-panel">
+          <fieldset class="group">
+            <legend class="label" data-text="download.resolution"></legend>
+            <div class="options heights" id="heights"></div>
+          </fieldset>
+          <fieldset class="group">
+            <legend class="label" data-text="download.format"></legend>
+            <div class="options" id="containers"></div>
+            <p class="hint" id="container-hint"></p>
+          </fieldset>
+        </div>
+
+        <fieldset class="group" id="audio-panel" hidden>
+          <legend class="label" data-text="download.format"></legend>
+          <div class="options" id="audio-formats"></div>
+        </fieldset>
+
+        <button class="button button-primary download-button" id="download-button" type="button" data-text="download.start"></button>
+        <p class="hint" id="download-message" hidden></p>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="activity-title">
+      <div class="section-head">
+        <h2 class="label" id="activity-title">
+          <span class="kanji" lang="ja" aria-hidden="true">録</span>
+          <span data-text="activity.title"></span>
+        </h2>
+        <button class="button button-ghost" id="clear-button" type="button" data-text="activity.clear" hidden></button>
+      </div>
+      <ul class="jobs" id="jobs" aria-labelledby="activity-title"></ul>
+      <p class="empty" id="jobs-empty" hidden>
+        <span class="kanji" lang="ja" aria-hidden="true">空</span>
+        <span data-text="activity.empty"></span>
+      </p>
+    </section>
+  </main>
+
+  <footer class="popup-footer">
+    <button class="button button-ghost converter-link" id="converter-button" type="button">
+      <span class="kanji" lang="ja" aria-hidden="true">変</span>
+      <span data-text="footer.converter"></span>
+    </button>
+    <dl class="facts" id="facts" hidden>
+      <div>
+        <dt id="folder-label" data-text="footer.folder"></dt>
+        <dd id="output-dir"></dd>
+        <dd><button class="button button-ghost" id="folder-button" type="button" aria-labelledby="folder-button folder-label" data-text="footer.open"></button></dd>
+      </div>
+      <div id="ytdlp-fact">
+        <dt id="ytdlp-label" data-text="footer.ytdlp"></dt>
+        <dd id="ytdlp-version"></dd>
+        <dd><button class="button button-ghost" id="update-button" type="button" aria-labelledby="update-button ytdlp-label" data-text="footer.update"></button></dd>
+      </div>
+    </dl>
+    <p class="hint" id="footer-message" hidden></p>
+  </footer>
+
+  <p class="visually-hidden" id="announcer" role="status" aria-live="polite"></p>
+</body>
+</html>

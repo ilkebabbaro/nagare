@@ -1,0 +1,92 @@
+/* Converter layout: one centred column of at most 720 px, with plenty of space around it. */
+
+/* The header spans the page while its content lines up with the column. */
+.app-header {
+  padding-inline: max(var(--space-5), calc((100% - 720px) / 2));
+}
+
+.converter {
+  display: grid;
+  gap: var(--space-6);
+  max-width: calc(720px + 2 * var(--space-5));
+  margin: 0 auto;
+  padding: var(--space-7) var(--space-5);
+}
+
+.intro {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.page-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  font-size: var(--text-xl);
+}
+
+.page-title .kanji {
+  color: var(--ink-3);
+  font-size: 22px;
+}
+
+.drop-zone {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-7) var(--space-5);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-card);
+  text-align: center;
+}
+
+.drop-zone[data-dragging] {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.drop-title {
+  font-size: var(--text-lg);
+}
+
+.drop-zone .button {
+  margin-top: var(--space-2);
+}
+
+.section {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.job select {
+  width: 88px;
+}
+
+.convert-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+}
+
+.quality {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.quality .segmented {
+  width: 264px;
+}
+
+.folder {
+  display: grid;
+  gap: var(--space-1);
+}
+
+/* On the wide column the action stays next to the path instead of at the far edge. */
+.folder .facts > div {
+  grid-template-columns: 72px auto auto;
+  justify-content: start;
+}

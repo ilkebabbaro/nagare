@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nagare</title>
+  <link rel="stylesheet" href="../shared/tokens.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="converter.css">
+  <!-- Render-blocking: the first frame waits until the script has set texts and theme. -->
+  <script type="module" src="converter.js" blocking="render"></script>
+</head>
+<body>
+  <header class="app-header">
+    <p class="brand"><span class="brand-mark kanji" lang="ja" aria-hidden="true">流</span>Nagare</p>
+    <button class="icon-button" id="theme-button" type="button"></button>
+  </header>
+
+  <main class="converter">
+    <div id="host-status" hidden></div>
+
+    <div class="intro">
+      <h1 class="page-title">
+        <span class="kanji" lang="ja" aria-hidden="true">変</span>
+        <span data-text="converter.title"></span>
+      </h1>
+      <p class="hint" data-text="converter.intro"></p>
+    </div>
+
+    <section class="drop-zone" id="drop-zone" aria-labelledby="drop-title">
+      <p class="drop-title" id="drop-title" data-text="converter.drop"></p>
+      <p class="hint" data-text="converter.or"></p>
+      <button class="button" id="pick-button" type="button" data-text="converter.pick"></button>
+      <input id="file-input" type="file" multiple accept="audio/*,video/*" hidden>
+    </section>
+    <ul class="hints" id="refused" hidden></ul>
+
+    <section class="section" id="files-section" aria-labelledby="files-title" hidden>
+      <div class="section-head">
+        <h2 class="label" id="files-title" data-text="converter.files"></h2>
+        <button class="button button-ghost" id="clear-button" type="button" data-text="activity.clear" hidden></button>
+      </div>
+      <ul class="jobs" id="files" aria-labelledby="files-title"></ul>
+      <div class="convert-bar">
+        <fieldset class="quality">
+          <legend class="label" data-text="converter.quality"></legend>
+          <div class="segmented" id="quality">
+            <label class="option"><input type="radio" name="quality" value="high"><span data-text="quality.high"></span></label>
+            <label class="option"><input type="radio" name="quality" value="medium"><span data-text="quality.medium"></span></label>
+            <label class="option"><input type="radio" name="quality" value="low"><span data-text="quality.low"></span></label>
+          </div>
+        </fieldset>
+        <button class="button button-primary" id="convert-button" type="button" data-text="converter.start"></button>
+      </div>
+    </section>
+
+    <div class="folder" id="folder" hidden>
+      <dl class="facts">
+        <div>
+          <dt id="folder-label" data-text="footer.folder"></dt>
+          <dd id="output-dir"></dd>
+          <dd><button class="button button-ghost" id="folder-button" type="button" aria-labelledby="folder-button folder-label" data-text="footer.open"></button></dd>
+        </div>
+      </dl>
+      <p class="hint" id="folder-message" hidden></p>
+    </div>
+  </main>
+
+  <p class="visually-hidden" id="announcer" role="status" aria-live="polite"></p>
+</body>
+</html>

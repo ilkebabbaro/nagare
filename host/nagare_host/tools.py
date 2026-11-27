@@ -21,7 +21,7 @@ _MISSING_HINTS = {
     "ffmpeg": "ffmpeg non è installato. Installalo dal gestore di pacchetti, poi riavvia Opera.",
     "ffprobe": "ffprobe non è installato: arriva insieme a ffmpeg. Installa ffmpeg, poi riavvia Opera.",
 }
-_VERSION_TIMEOUT = 5.0  # seconds; host.hello must answer within the extension's 10 s
+_VERSION_TIMEOUT = 4.0  # seconds; both reads must fit in the extension's 10 s wait for host.hello
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,7 @@ def discover_tools(config: Config, env: Mapping[str, str] = os.environ) -> Tools
         ffprobe=Tool(ffprobe, None) if ffprobe else None,
         js_runtime=_find_js_runtime(config, search_path),
     )
-    log.info("tools: yt-dlp=%s ffmpeg=%s ffprobe=%s js=%s", ytdlp, ffmpeg, ffprobe, tools.js_runtime)
+    log.info("found yt-dlp=%s ffmpeg=%s ffprobe=%s js=%s", ytdlp, ffmpeg, ffprobe, tools.js_runtime)
     return tools
 
 

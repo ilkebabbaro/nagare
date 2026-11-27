@@ -1,0 +1,15 @@
+#!/usr/bin/env -S python3 -I
+"""Nagare native-messaging host. Opera passes the extension's origin as an argument: it is not needed."""
+
+import sys
+from pathlib import Path
+
+if sys.version_info < (3, 11):
+    sys.exit("Nagare richiede Python 3.11 o successivo.")
+
+# Isolated mode (-I) leaves the script's folder off sys.path: add the folder of the real file.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from nagare_host.main import main  # noqa: E402  (needs the path above)
+
+raise SystemExit(main())

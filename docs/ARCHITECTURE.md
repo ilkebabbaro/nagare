@@ -30,7 +30,8 @@ viene chiuso e riaperto.
 
 ## Trasporto verso l'host
 
-L'installer configura il caso presente sul sistema (anche entrambi).
+L'installer configura il caso presente sul sistema (anche entrambi). Qui l'esempio è Opera; gli altri
+browser seguono lo stesso schema (vedi «Browser supportati e distribuzione»).
 
 - **Opera nativo** (RPM/DEB): il manifest dell'host, in `~/.config/opera/NativeMessagingHosts/`,
   punta al launcher `~/.local/share/nagare/host/nagare-host`, che parla su stdin/stdout.
@@ -42,6 +43,50 @@ L'installer configura il caso presente sul sistema (anche entrambi).
   ogni connessione, avvia l'host con stdin/stdout collegati al socket.
 
 L'host è identico nei due casi: legge e scrive frame native messaging su stdin/stdout.
+
+## Browser supportati e distribuzione
+
+Lo stesso schema vale per cinque browser su Linux. Quattro sono Chromium e usano la stessa
+estensione con lo stesso ID (`hlbbcidimcckbmfhipljpeilkpibgaoc`, fissato dalla `key` del manifest);
+Firefox usa una variante del manifest generata in fase di build e un proprio ID.
+
+| `--browser` | Manifest dell'host, nativo | App Flatpak | Manifest dell'host, Flatpak |
+|---|---|---|---|
+| `opera` | `~/.config/{opera,opera-beta,opera-developer,google-chrome}/NativeMessagingHosts` | `com.opera.Opera` | `~/.var/app/com.opera.Opera/config/{opera,google-chrome}/NativeMessagingHosts` |
+| `chrome` | `~/.config/{google-chrome,google-chrome-beta,google-chrome-unstable}/NativeMessagingHosts` | `com.google.Chrome` | `~/.var/app/com.google.Chrome/config/google-chrome/NativeMessagingHosts` |
+| `edge` | `~/.config/{microsoft-edge,microsoft-edge-beta,microsoft-edge-dev}/NativeMessagingHosts` | `com.microsoft.Edge` | `~/.var/app/com.microsoft.Edge/config/microsoft-edge/NativeMessagingHosts` |
+| `brave` | `~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts` | `com.brave.Browser` | `~/.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser/NativeMessagingHosts` |
+| `firefox` | `~/.mozilla/native-messaging-hosts` | `org.mozilla.firefox` | `~/.var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts` (sperimentale) |
+
+- **Manifest dell'host**: per i Chromium `allowed_origins: ["chrome-extension://<ID>/"]`; per Firefox
+  `allowed_extensions: ["{3da2637c-4642-4243-9707-7aa5f11a6a36}"]`. Nome sempre `com.nagare.host`.
+- **Flatpak**: ogni browser Flatpak ha il proprio `relay.py` e il proprio `nagare.sock` in
+  `~/.var/app/<app>/data/nagare/`. Una sola unità `nagare-host.socket` ascolta su tutti i socket
+  configurati (una riga `ListenStream=` per browser) e avvia lo stesso `nagare-host@.service`.
+- **Firefox**: manifest con `background.scripts` (non `service_worker`),
+  `browser_specific_settings.gecko.id` = `{3da2637c-4642-4243-9707-7aa5f11a6a36}`, senza `key` né
+  `minimum_chrome_version`. Il codice dell'estensione resta unico per tutti i browser. Firefox
+  stabile accetta solo componenti aggiuntivi firmati: per distribuirlo fuori dallo store va firmato
+  su AMO come «non in elenco» (firma automatica); senza firma si carica solo in via temporanea da
+  `about:debugging`.
+
+**Pacchetti** (`tools/build-dist.py` → `dist/`, escluso da git): un archivio per browser,
+`nagare-<versione>-<browser>.tar.gz`, con dentro la cartella `nagare-<versione>-<browser>/`:
+
+```
+extension/            estensione pronta per quel browser (manifest Firefox per firefox)
+host/                 nagare-host e nagare_host/ (senza test)
+install/              install.sh, uninstall.sh, relay.py, systemd/, browser (preimpostazione)
+tools/extension-id.py
+LEGGIMI.md            istruzioni brevi per quel browser
+```
+
+`install/browser` contiene una riga con il valore predefinito di `--browser`: chi scarica il
+pacchetto di Chrome esegue `./install/install.sh` e configura Chrome. Nel repository il file non
+esiste e il predefinito è il rilevamento automatico. Per Firefox il pacchetto contiene anche
+`nagare-<versione>-firefox.xpi`, da firmare. Per i Chromium l'estensione si carica come «decompressa»
+dalla cartella `extension/` (fuori dagli store Chrome, Edge e Brave bloccano i `.crx` non firmati da
+Google), e l'ID resta quello fisso.
 
 ## Modello di sicurezza
 

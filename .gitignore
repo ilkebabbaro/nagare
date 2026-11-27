@@ -12,3 +12,6 @@ keys/
 .vscode/
 *.swp
 .DS_Store
+
+# Distribution bundles (tools/build-dist.py)
+dist/

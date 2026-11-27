@@ -21,7 +21,8 @@ _MISSING_HINTS = {
     "ffprobe": "ffprobe non è installato: arriva insieme a ffmpeg. Installa ffmpeg, poi riavvia Opera.",
 }
 _VERSION_TIMEOUT = 4.0  # seconds; both reads must fit in the extension's 10 s wait for host.hello
-# First line of `--version`: "ffmpeg version 9.0.2 Copyright ..." gives "9.0.2", yt-dlp prints just "2026.11.23".
+# First line of the version output: "ffmpeg version 9.0.2 Copyright ..." gives "9.0.2", yt-dlp prints
+# just "2026.11.23".
 _VERSION_LINE = re.compile(r"(?:\S+ version )?(\S+)")
 
 
@@ -61,7 +62,8 @@ def discover_tools(config: Config, env: Mapping[str, str] = os.environ) -> Tools
     ffprobe = _locate("ffprobe", config, search_path)
     tools = Tools(
         ytdlp=Tool(ytdlp, read_version(ytdlp)) if ytdlp else None,
-        ffmpeg=Tool(ffmpeg, read_version(ffmpeg)) if ffmpeg else None,
+        # The FFmpeg tools only understand the single-dash flag: `ffmpeg --version` exits 8.
+        ffmpeg=Tool(ffmpeg, read_version(ffmpeg, flag="-version")) if ffmpeg else None,
         ffprobe=Tool(ffprobe, None) if ffprobe else None,
         js_runtime=_find_js_runtime(config, search_path),
     )
@@ -76,17 +78,17 @@ def is_private(tool: Tool | None, config: Config) -> bool:
     return Path(tool.path).resolve().parent == (config.data_dir / "bin").resolve()
 
 
-def read_version(path: str) -> str | None:
-    """The version a program reports for itself with --version, or None when it cannot tell."""
+def read_version(path: str, *, flag: str = "--version") -> str | None:
+    """The version a program reports for itself with flag, or None when it cannot tell."""
     try:
-        captured = proc.run_capture([path, "--version"], timeout=_VERSION_TIMEOUT, max_stdout=64 * 1024)
+        captured = proc.run_capture([path, flag], timeout=_VERSION_TIMEOUT, max_stdout=64 * 1024)
     except (OSError, HostError) as error:
         log.warning("cannot read the version of %s: %s", path, error)
         return None
     lines = captured.stdout.decode("utf-8", "replace").splitlines()
     match = _VERSION_LINE.match(lines[0].strip()) if lines else None
     if captured.returncode != 0 or not match:
-        log.warning("%s --version gave no version (exit status %s)", path, captured.returncode)
+        log.warning("%s %s gave no version (exit status %s)", path, flag, captured.returncode)
         return None
     return match.group(1)[:64]
 

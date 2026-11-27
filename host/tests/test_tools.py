@@ -38,8 +38,10 @@ class ToolsTestCase(unittest.TestCase):
 
 class DiscoveryTest(ToolsTestCase):
     def test_finds_tools_and_reads_versions(self):
-        ytdlp = self.program("data/bin", "yt-dlp", "echo 2026.11.23")
-        ffmpeg = self.program("usr", "ffmpeg", 'echo "ffmpeg version 9.0.2 Copyright (c) 2000-2026"; echo more')
+        # Stubs accept only the flag the real program accepts: `ffmpeg --version` exits 8.
+        ytdlp = self.program("data/bin", "yt-dlp", '[ "$*" = --version ] && echo 2026.11.23 || exit 2')
+        ffmpeg = self.program("usr", "ffmpeg", '[ "$*" = -version ] || exit 8\n'
+                                               'echo "ffmpeg version 9.0.2 Copyright (c) 2000-2026"; echo more')
         ffprobe = self.program("usr", "ffprobe")
         found = discover_tools(self.config, self.env(str(self.root / "usr")))
         self.assertEqual(found, Tools(ytdlp=Tool(ytdlp, "2026.11.23"), ffmpeg=Tool(ffmpeg, "9.0.2"),
@@ -102,13 +104,19 @@ class DiscoveryTest(ToolsTestCase):
 
 class ReadVersionTest(ToolsTestCase):
     def test_one_parser_for_every_tool(self):
-        outputs = {"yt-dlp": "2026.11.23", "ffmpeg": "ffmpeg version 9.0.2 Copyright (c) 2000-2026",
-                   "ffprobe": "ffprobe version n7.1-12-gabcdef Copyright (c) 2007-2026"}
-        for name, line in outputs.items():
-            # The program must be asked with --version, the flag yt-dlp, ffmpeg and ffprobe share.
-            path = self.program("usr", name, f'[ "$*" = --version ] && printf "%s\\nmore\\n" "{line}" || exit 2')
+        # (program, the only flag it accepts, first line it prints); the FFmpeg tools reject --version.
+        cases = (("yt-dlp", "--version", "2026.11.23"),
+                 ("ffmpeg", "-version", "ffmpeg version 9.0.2 Copyright (c) 2000-2026"),
+                 ("ffprobe", "-version", "ffprobe version n7.1-12-gabcdef Copyright (c) 2007-2026"))
+        for name, flag, line in cases:
+            path = self.program("usr", name, f'[ "$*" = {flag} ] && printf "%s\\nmore\\n" "{line}" || exit 8')
             with self.subTest(name=name):
-                self.assertEqual(read_version(path), line.split()[2] if " version " in line else line)
+                self.assertEqual(read_version(path, flag=flag), line.split()[2] if " version " in line else line)
+
+    def test_wrong_flag_gives_none(self):
+        ffmpeg = self.program("usr", "ffmpeg", '[ "$*" = -version ] && echo "ffmpeg version 9.0.2" || exit 8')
+        with self.assertLogs("nagare_host.tools", "WARNING"):
+            self.assertIsNone(read_version(ffmpeg))
 
     def test_failures_give_none(self):
         for script in ("exit 1", "true", 'echo "   "'):

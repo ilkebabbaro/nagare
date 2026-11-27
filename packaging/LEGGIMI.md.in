@@ -21,12 +21,12 @@ Nagare.
 ## 2. Installa il componente locale
 
 ```sh
-./install/install.sh
+bash install/install.sh
 ```
 
 L'installer è già impostato per @BROWSER@, nativo o Flatpak (`@FLATPAK_APP@`): controlla i
 requisiti, scrive solo nella tua home, non usa mai `sudo` e mostra ogni comando che modifica il
-sistema. Rieseguirlo aggiorna l'installazione; `./install/install.sh --help` elenca le opzioni.
+sistema. Rieseguirlo aggiorna l'installazione; `bash install/install.sh --help` elenca le opzioni.
 
 Servono:
 
@@ -63,18 +63,18 @@ Nagare non sovrascrive mai un file esistente. Per scaricare altrove aggiungi
 
 ## Aggiornare e disinstallare
 
-- **Aggiornare Nagare**: estrai il nuovo pacchetto, esegui il suo `./install/install.sh` e carica
+- **Aggiornare Nagare**: estrai il nuovo pacchetto, esegui il suo `bash install/install.sh` e carica
   di nuovo l'estensione come al punto 3; poi puoi cancellare la cartella della versione precedente.
 - **Aggiornare yt-dlp**, quando i download da YouTube iniziano a fallire: pulsante **Aggiorna**
   accanto a yt-dlp nel popup se l'ha scaricato l'installer, altrimenti il gestore di pacchetti del
   sistema.
-- **Disinstallare**: `./install/uninstall.sh` rimuove componente locale, manifest, relay, unità
+- **Disinstallare**: `bash install/uninstall.sh` rimuove componente locale, manifest, relay, unità
   systemd, strumenti scaricati, configurazione e cache, per tutti i browser. I file scaricati e
   convertiti restano dove sono. Poi togli l'estensione da `@EXTENSIONS_PAGE@`.
 
 ## Se qualcosa non va
 
-- **«Componente locale non installato»**: esegui `./install/install.sh` e riavvia @BROWSER@.
+- **«Componente locale non installato»**: esegui `bash install/install.sh` e riavvia @BROWSER@.
 - **«Componente locale non raggiungibile»** con @BROWSER@ Flatpak: controlla il socket con
   `systemctl --user status nagare-host.socket` e, se non è attivo, riesegui l'installer.
 - **Log** con @BROWSER@ Flatpak: `journalctl --user -u 'nagare-host@*'`.

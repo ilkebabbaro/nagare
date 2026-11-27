@@ -54,7 +54,7 @@ CHROMIUM_STEPS = """\
    e seleziona la cartella `extension` di questo pacchetto.
 
 @BROWSER@ legge l'estensione direttamente da quella cartella: se la sposti, riesegui
-`./install/install.sh` e caricala di nuovo."""
+`bash install/install.sh` e caricala di nuovo."""
 
 FIREFOX_STEPS = """\
 Firefox tiene in modo permanente solo i componenti aggiuntivi firmati da Mozilla: senza firma

@@ -17,13 +17,14 @@ senza attributo valgono le media query, così non c'è alcun lampo al caricament
 | `--bg` | `#F3EFE7` | fondo, bianco osso |
 | `--surface` | `#FAF8F3` | superfici in rilievo: campi, card |
 | `--sunken` | `#EAE5DB` | aree incassate, binari delle barre |
-| `--line` | `#DCD5C8` | filetti da 1 px |
+| `--line` | `#DCD5C8` | filetti decorativi da 1 px |
+| `--line-strong` | `#8A857B` | contorni di campi, chip e bottoni (≥ 3:1) |
 | `--ink` | `#2A2926` | testo principale, inchiostro sumi |
-| `--ink-2` | `#5F5B54` | testo secondario |
-| `--ink-3` | `#8E897F` | etichette, segnaposto |
+| `--ink-2` | `#57534C` | testo secondario |
+| `--ink-3` | `#6F6A62` | etichette, segnaposto |
 | `--accent` | `#B4432E` | shu (朱, vermiglione): azione primaria, progresso, focus |
 | `--on-accent` | `#FBF8F2` | testo sull'accento |
-| `--ok` | `#5E7D5B` | completato, verde muschio |
+| `--ok` | `#557253` | completato, verde muschio |
 | `--danger` | `#A63D30` | errori |
 
 ### Scuro: grigio Campovolo
@@ -34,24 +35,27 @@ Campovolo puro come testo secondario, il bianco osso come testo principale. I du
 
 | Token | Valore | Uso |
 |---|---|---|
-| `--bg` | `#47494B` | fondo, Campovolo in ombra |
-| `--surface` | `#515356` | superfici in rilievo |
-| `--sunken` | `#3E4042` | aree incassate |
-| `--line` | `#5E6063` | filetti |
+| `--bg` | `#444648` | fondo, Campovolo in ombra |
+| `--surface` | `#4C4E51` | superfici in rilievo |
+| `--sunken` | `#3B3D3F` | aree incassate |
+| `--line` | `#57595C` | filetti decorativi |
+| `--line-strong` | `#A3A5A8` | contorni di campi, chip e bottoni (≥ 3:1) |
 | `--ink` | `#F3EFE7` | testo principale, bianco osso |
 | `--ink-2` | `#D0D0D0` | testo secondario, Campovolo |
-| `--ink-3` | `#A3A5A8` | etichette |
+| `--ink-3` | `#BFC1C3` | etichette |
 | `--accent` | `#E58A73` | shu schiarito per il fondo grigio |
 | `--on-accent` | `#2A2926` | testo sull'accento |
-| `--ok` | `#9DBB98` | completato |
-| `--danger` | `#F09A8A` | errori |
+| `--ok` | `#A0BE9B` | completato |
+| `--danger` | `#F2A395` | errori |
 
-Contrasto minimo WCAG AA: testo 4.5:1, componenti e indicatori di focus 3:1. I valori sono un punto
-di partenza: vanno verificati e, se serve, ritoccati restando nella stessa famiglia.
+Contrasto minimo WCAG AA, verificato: testo 4.5:1, componenti e indicatori di focus 3:1. Il fondo
+scuro è un passo più profondo del primo abbozzo perché tutti e tre i livelli di inchiostro superino
+la soglia. L'implementazione di riferimento è `extension/shared/tokens.css`.
 
 ## Tipografia
 
-- Solo font di sistema, nessun font remoto: `system-ui, "Noto Sans", "Noto Sans JP", sans-serif`.
+- Solo font di sistema, nessun font remoto:
+  `system-ui, "Noto Sans", "Noto Sans CJK JP", "Noto Sans JP", sans-serif`.
   Numeri con `font-variant-numeric: tabular-nums`.
 - Scala: 11 · 12 · 13 · 15 · 18 px. Pesi 400 e 500, mai grassetti pesanti.
 - Etichette di sezione piccole, spaziate (`letter-spacing: 0.08em`), colore `--ink-3`.

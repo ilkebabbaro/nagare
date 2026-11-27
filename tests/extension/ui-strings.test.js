@@ -9,6 +9,15 @@ test('every error code of the protocol has an Italian fallback', () => {
   for (const code of Object.values(ERROR)) assert.ok(STR.errors[code], code);
 });
 
+test('error sentences speak of the "componente locale", never of the host', () => {
+  for (const text of Object.values(STR.errors)) assert.ok(!/host/i.test(text), text);
+});
+
+test('the sentences imported by the service worker and client.js exist', () => {
+  assert.equal(typeof STR.converter.unreadable, 'string');
+  assert.ok(STR.errors[ERROR.HOST_OUTDATED].includes('./install/install.sh'));
+});
+
 test('every job stage of the protocol has a label', () => {
   for (const stage of Object.values(JOB_STAGE)) assert.ok(STR.stage[stage], stage);
 });

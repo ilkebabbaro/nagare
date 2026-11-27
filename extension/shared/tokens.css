@@ -2,8 +2,6 @@
  * Design tokens (docs/DESIGN.md): palettes, type, space, shape and motion.
  * Light is bone white, dark is Campovolo grey. Without data-theme the system preference
  * chooses; data-theme="light" or "dark" on <html> forces one, so nothing flashes on load.
- * Colours differ from the first draft in DESIGN.md only where WCAG AA required it:
- * text 4.5:1, control outlines and focus 3:1.
  */
 
 :root {

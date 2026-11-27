@@ -1,6 +1,7 @@
 /**
- * Every Italian string of the interface. Static markup points at plain strings with
- * data-text="group.key" (see fillTexts in dom.js); functions compose strings with values.
+ * Every Italian string of the interface, and the one source of the error sentences: the service
+ * worker imports STR.errors too. Static markup points at plain strings with data-text="group.key"
+ * (see fillTexts in dom.js); functions compose strings with values. No DOM here.
  */
 
 import { ERROR } from './protocol.js';
@@ -19,6 +20,9 @@ export const STR = {
     forbiddenTitle: 'Componente locale non autorizzato',
     forbiddenText: 'Il componente installato non riconosce questa estensione. '
       + 'Dalla cartella del progetto esegui di nuovo:',
+    outdatedTitle: 'Componente locale da aggiornare',
+    outdatedText: 'Estensione e componente locale non sono allineati. '
+      + 'Dalla cartella del progetto esegui di nuovo:',
     unreachableTitle: 'Componente locale non raggiungibile',
     unreachableText: 'Se il problema resta, dalla cartella del progetto esegui di nuovo:',
     installCommand: './install/install.sh',
@@ -29,7 +33,7 @@ export const STR = {
   // Keys match the tools of the host's Hello message.
   missingTool: {
     ytdlp: "yt-dlp non trovato: esegui di nuovo l'installer.",
-    ffmpeg: 'ffmpeg non trovato: niente unione dei flussi né conversioni.',
+    ffmpeg: 'ffmpeg non trovato: download e conversioni non sono disponibili.',
     ffprobe: 'ffprobe non trovato: le conversioni non sono disponibili.',
     jsRuntime: 'Nessun runtime JavaScript: YouTube potrebbe offrire meno formati.',
   },
@@ -104,6 +108,7 @@ export const STR = {
     converter: 'Convertitore',
     folder: 'Cartella',
     open: 'Apri',
+    openFolder: 'Apri la cartella',
     ytdlp: 'yt-dlp',
     update: 'Aggiorna',
     updating: 'Aggiornamento…',
@@ -126,7 +131,9 @@ export const STR = {
     target: (name) => `Formato di destinazione per ${name}`,
     kind: { audio: 'Audio', video: 'Video' },
     notMedia: (name) => `«${name}» non è un file audio o video.`,
+    empty: (name) => `«${name}» è vuoto.`,
     tooLarge: (name, limit) => `«${name}» supera il limite di ${limit}.`,
+    unreadable: 'Impossibile leggere il file.',
   },
 
   quality: {
@@ -135,15 +142,18 @@ export const STR = {
     low: 'Bassa',
   },
 
-  // Fallbacks for errors that arrive without a message of their own (docs/PROTOCOL.md).
+  // One sentence per code of docs/PROTOCOL.md: what the service worker sends for its own errors,
+  // and the fallback for any error that arrives without a message.
   errors: {
-    [ERROR.HOST_MISSING]: 'Componente locale non installato.',
-    [ERROR.HOST_FORBIDDEN]: 'Il componente locale non riconosce questa estensione.',
+    [ERROR.HOST_MISSING]: 'Componente locale non installato: esegui ./install/install.sh.',
+    [ERROR.HOST_FORBIDDEN]: 'Componente locale non autorizzato per questa estensione: '
+      + 'riesegui ./install/install.sh.',
     [ERROR.HOST_DISCONNECTED]: "Il componente locale si è chiuso durante l'operazione.",
-    [ERROR.TIMEOUT]: 'Nessuna risposta entro il tempo previsto.',
+    [ERROR.HOST_OUTDATED]: 'Componente locale da aggiornare: riesegui ./install/install.sh.',
+    [ERROR.TIMEOUT]: 'Il componente locale non ha risposto in tempo.',
     [ERROR.BAD_REQUEST]: 'Richiesta non valida.',
     [ERROR.UNSUPPORTED_URL]: 'Indirizzo non supportato: serve un video di YouTube o un post di Instagram.',
-    [ERROR.TOOL_MISSING]: "Manca uno strumento necessario: esegui di nuovo l'installer.",
+    [ERROR.TOOL_MISSING]: 'Manca uno strumento necessario: riesegui ./install/install.sh.',
     [ERROR.LOGIN_REQUIRED]: "Questo contenuto richiede l'accesso.",
     [ERROR.UNAVAILABLE]: 'Contenuto privato, rimosso o non disponibile.',
     [ERROR.PROBE_FAILED]: 'Analisi non riuscita.',
@@ -154,7 +164,7 @@ export const STR = {
     [ERROR.NO_SPACE]: 'Spazio su disco insufficiente.',
     [ERROR.NOT_FOUND]: 'Attività non trovata.',
     [ERROR.UNSUPPORTED]: 'Operazione non disponibile.',
-    [ERROR.INTERNAL]: 'Errore imprevisto.',
+    [ERROR.INTERNAL]: 'Si è verificato un errore imprevisto.',
   },
 };
 

@@ -4,16 +4,16 @@
  */
 
 import {
-  clearJobs, download, getHostStatus, getSettings, hasInstagramAccess, openFolder, probe,
-  requestInstagramAccess, saveSettings, updateTools,
+  clearJobs, download, getSettings, hasInstagramAccess, probe, requestInstagramAccess,
+  saveSettings, updateTools,
 } from '../shared/client.js';
 import {
-  AUDIO_FORMATS, DEFAULT_SETTINGS, LIMITS, MODE, SITE, TERMINAL_STATUSES, VIDEO_CONTAINERS,
-  detectSite, isMediaPage,
+  AUDIO_FORMATS, DEFAULT_SETTINGS, LIMITS, MODE, SITE, VIDEO_CONTAINERS, detectSite, isFinished,
+  isMediaPage,
 } from '../shared/protocol.js';
 import { byId, fillTexts, h, showMessage } from '../shared/dom.js';
-import { formatBytes, formatDuration, shortPath } from '../shared/format.js';
-import { hostNotice, toolHints } from '../shared/host-status.js';
+import { formatBytes, formatDuration } from '../shared/format.js';
+import { showHostStatus } from '../shared/host-status.js';
 import { mountJobList } from '../shared/job-list.js';
 import { STR, messageFor } from '../shared/strings.js';
 import { setupTheme } from '../shared/theme.js';
@@ -43,19 +43,16 @@ const ui = {
   jobsEmpty: byId('jobs-empty'),
   clearButton: byId('clear-button'),
   converterButton: byId('converter-button'),
-  facts: byId('facts'),
-  outputDir: byId('output-dir'),
-  folderButton: byId('folder-button'),
-  ytdlpFact: byId('ytdlp-fact'),
+  folder: byId('folder'),
+  ytdlp: byId('ytdlp'),
   ytdlpVersion: byId('ytdlp-version'),
   updateButton: byId('update-button'),
-  footerMessage: byId('footer-message'),
+  updateMessage: byId('update-message'),
 };
 
 // The form is usable before the saved settings arrive, so it starts from the defaults.
 let settings = { ...DEFAULT_SETTINGS };
-let media = null;       // MediaInfo of the analysed address
-let analysedUrl = '';   // the address as typed, to notice when it changes
+let media = null;       // MediaInfo of the address in the field
 let height = null;      // chosen resolution: not saved, it depends on each video
 let probeCount = 0;     // only the newest analysis may change the view
 
@@ -68,13 +65,19 @@ start();
 
 async function start() {
   const [status, saved] = await Promise.all([
-    getHostStatus().catch((error) => ({ connected: false, error })),
+    showHostStatus({
+      notice: ui.hostStatus,
+      folder: ui.folder,
+      tools: ['ytdlp', 'ffmpeg', 'jsRuntime'],
+    }),
     getSettings(),
   ]);
   settings = saved;
   renderFormatOptions();
-  showHostStatus(status);
-  if (status.connected) await prefillFromActiveTab();
+  ui.downloader.hidden = !status.connected;
+  if (!status.connected) return;
+  showYtdlp(status.hello.tools.ytdlp);
+  await prefillFromActiveTab();
 }
 
 function bindEvents() {
@@ -83,8 +86,8 @@ function bindEvents() {
     analyse();
   });
   ui.url.addEventListener('input', () => {
+    resetAnalysis();
     showInstagramNote(ui.url.value);
-    if (media && ui.url.value.trim() !== analysedUrl) hideMedia();
   });
   ui.allowButton.addEventListener('click', allowInstagram);
   ui.mode.addEventListener('change', (event) => {
@@ -96,31 +99,15 @@ function bindEvents() {
   ui.converterButton.addEventListener('click', () => {
     chrome.tabs.create({ url: chrome.runtime.getURL('converter/converter.html') });
   });
-  ui.folderButton.addEventListener('click', () => {
-    openFolder().catch((error) => showMessage(ui.footerMessage, messageFor(error), true));
-  });
   ui.updateButton.addEventListener('click', updateYtdlp);
 }
 
-// Host
+// yt-dlp
 
-function showHostStatus(status) {
-  const notice = status.connected
-    ? toolHints(status.hello.tools, ['ytdlp', 'ffmpeg', 'jsRuntime'])
-    : hostNotice(status.error);
-  if (notice) ui.hostStatus.replaceChildren(notice);
-  ui.hostStatus.hidden = !notice;
-  ui.downloader.hidden = !status.connected;
-  if (status.connected) showFacts(status.hello);
-}
-
-function showFacts({ outputDir, tools }) {
-  ui.outputDir.textContent = shortPath(outputDir);
-  ui.outputDir.title = outputDir;
-  ui.ytdlpFact.hidden = !tools.ytdlp.available;
-  ui.ytdlpVersion.textContent = tools.ytdlp.version ?? '';
-  ui.updateButton.hidden = !tools.ytdlp.updatable;
-  ui.facts.hidden = false;
+function showYtdlp(ytdlp) {
+  ui.ytdlp.hidden = !ytdlp.available;
+  ui.ytdlpVersion.textContent = ytdlp.version ?? '';
+  ui.updateButton.hidden = !ytdlp.updatable;
 }
 
 async function updateYtdlp() {
@@ -129,9 +116,9 @@ async function updateYtdlp() {
   try {
     const { version } = await updateTools();
     ui.ytdlpVersion.textContent = version;
-    showMessage(ui.footerMessage, STR.footer.updated(version));
+    showMessage(ui.updateMessage, STR.footer.updated(version));
   } catch (error) {
-    showMessage(ui.footerMessage, messageFor(error), true);
+    showMessage(ui.updateMessage, messageFor(error), true);
   } finally {
     ui.updateButton.disabled = false;
     ui.updateButton.textContent = STR.footer.update;
@@ -171,18 +158,18 @@ function allowInstagram() {
 }
 
 async function analyse() {
+  resetAnalysis();
+  const count = probeCount;
   const url = ui.url.value.trim();
-  hideMedia();
   if (!detectSite(url)) {
     showMessage(ui.probeMessage, STR.errors.UNSUPPORTED_URL, true);
     return;
   }
-  const count = ++probeCount;
   showMessage(ui.probeMessage, STR.download.analysing);
   ui.probeProgress.hidden = false;
   try {
     const info = await probe(url);
-    if (count === probeCount) showMedia(info, url);
+    if (count === probeCount) showMedia(info);
   } catch (error) {
     if (count === probeCount) showMessage(ui.probeMessage, messageFor(error), true);
   } finally {
@@ -190,11 +177,19 @@ async function analyse() {
   }
 }
 
+/** Forgets the media shown and any analysis still running: their result would be stale. */
+function resetAnalysis() {
+  probeCount += 1;
+  ui.probeProgress.hidden = true;
+  showMessage(ui.probeMessage, '');
+  media = null;
+  ui.choices.hidden = true;
+}
+
 // Media and choices
 
-function showMedia(info, url) {
+function showMedia(info) {
   media = info;
-  analysedUrl = url;
   height = info.video[0]?.height ?? null;
   showMessage(ui.probeMessage, '');
   showMessage(ui.downloadMessage, '');
@@ -206,11 +201,6 @@ function showMedia(info, url) {
   })), height, (value) => { height = value; });
   showMode();
   ui.choices.hidden = false;
-}
-
-function hideMedia() {
-  media = null;
-  ui.choices.hidden = true;
 }
 
 function mediaCard(info) {
@@ -296,5 +286,5 @@ async function startDownload() {
 
 function showActivity(jobs) {
   ui.jobsEmpty.hidden = jobs.length > 0;
-  ui.clearButton.hidden = !jobs.some((job) => TERMINAL_STATUSES.includes(job.status));
+  ui.clearButton.hidden = !jobs.some(isFinished);
 }

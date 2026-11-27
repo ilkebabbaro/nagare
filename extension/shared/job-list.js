@@ -3,7 +3,7 @@
  * focused button keeps its focus through the frequent progress updates.
  */
 
-import { JOB_STATUS, TERMINAL_STATUSES } from './protocol.js';
+import { JOB_STATUS, isFinished } from './protocol.js';
 import { cancelJob, openFolder, watchJobs } from './client.js';
 import { announce, h } from './dom.js';
 import { formatEta, formatPercent, formatSpeed } from './format.js';
@@ -82,7 +82,7 @@ export function createJobRow(job, { onCancel = (current) => cancelJob(current.id
       })
       : iconButton('folder', STR.job.showInFolder, {
         'aria-describedby': titleId,
-        onclick: () => run(() => openFolder(current.id)),
+        onclick: () => run(() => openFolder(current.file)),
       });
   }
 
@@ -108,7 +108,7 @@ export function createJobRow(job, { onCancel = (current) => cancelJob(current.id
       actions.replaceChildren(...(action ? [actionButton(action)] : []));
       failure.hidden = true;
     }
-    if (current && current.status !== next.status && TERMINAL_STATUSES.includes(next.status)) {
+    if (current && current.status !== next.status && isFinished(next)) {
       announce(STR.job.ended[next.status](title.textContent));
     }
     current = next;

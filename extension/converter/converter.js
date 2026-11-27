@@ -3,13 +3,11 @@
  * a time with one quality for all. A row follows its own job, from the upload to the result.
  */
 
-import {
-  cancelJob, convertFile, getHostStatus, getSettings, openFolder, saveSettings, watchJobs,
-} from '../shared/client.js';
-import { CONVERT_TARGETS, DEFAULT_SETTINGS, LIMITS, TERMINAL_STATUSES } from '../shared/protocol.js';
-import { announce, byId, fillTexts, h, showMessage } from '../shared/dom.js';
-import { formatBytes, shortPath } from '../shared/format.js';
-import { hostNotice, toolHints } from '../shared/host-status.js';
+import { cancelJob, convertFile, getSettings, saveSettings, watchJobs } from '../shared/client.js';
+import { CONVERT_TARGETS, DEFAULT_SETTINGS, LIMITS, isFinished } from '../shared/protocol.js';
+import { announce, byId, fillTexts, h } from '../shared/dom.js';
+import { formatBytes } from '../shared/format.js';
+import { showHostStatus } from '../shared/host-status.js';
 import { iconButton } from '../shared/icons.js';
 import { createJobRow } from '../shared/job-list.js';
 import { STR, messageFor } from '../shared/strings.js';
@@ -23,6 +21,8 @@ const EXTENSIONS = {
     'ogv', 'ts', 'vob', 'webm', 'wmv']),
 };
 const DEFAULT_TARGET = { audio: 'mp3', video: 'mp4' };
+// Written as the documentation states it: in binary units, "8 GiB".
+const UPLOAD_LIMIT = `${LIMITS.MAX_UPLOAD_BYTES / 1024 ** 3} GiB`;
 
 const ui = {
   themeButton: byId('theme-button'),
@@ -37,9 +37,6 @@ const ui = {
   quality: byId('quality'),
   convertButton: byId('convert-button'),
   folder: byId('folder'),
-  outputDir: byId('output-dir'),
-  folderButton: byId('folder-button'),
-  folderMessage: byId('folder-message'),
 };
 
 /**
@@ -62,18 +59,12 @@ watchJobs(followJobs);
 start();
 
 async function start() {
-  const [status, settings] = await Promise.all([
-    getHostStatus().catch((error) => ({ connected: false, error })),
+  const [, settings] = await Promise.all([
+    showHostStatus({ notice: ui.hostStatus, folder: ui.folder, tools: ['ffmpeg', 'ffprobe'] }),
     getSettings(),
   ]);
   quality = settings.convertQuality;
   showQuality();
-  const notice = status.connected
-    ? toolHints(status.hello.tools, ['ffmpeg', 'ffprobe'])
-    : hostNotice(status.error);
-  if (notice) ui.hostStatus.replaceChildren(notice);
-  ui.hostStatus.hidden = !notice;
-  if (status.connected) showFolder(status.hello.outputDir);
 }
 
 function bindEvents() {
@@ -103,9 +94,6 @@ function bindEvents() {
   });
   ui.convertButton.addEventListener('click', convertAll);
   ui.clearButton.addEventListener('click', clearFinished);
-  ui.folderButton.addEventListener('click', () => {
-    openFolder().catch((error) => showMessage(ui.folderMessage, messageFor(error), true));
-  });
 }
 
 function carriesFiles(event) {
@@ -116,12 +104,6 @@ function showQuality() {
   for (const input of ui.quality.querySelectorAll('input')) input.checked = input.value === quality;
 }
 
-function showFolder(outputDir) {
-  ui.outputDir.textContent = shortPath(outputDir);
-  ui.outputDir.title = outputDir;
-  ui.folder.hidden = false;
-}
-
 // Choosing files
 
 function addFiles(files) {
@@ -130,8 +112,10 @@ function addFiles(files) {
     const kind = guessKind(file);
     if (!kind) {
       refused.push(STR.converter.notMedia(file.name));
+    } else if (file.size === 0) {
+      refused.push(STR.converter.empty(file.name));
     } else if (file.size > LIMITS.MAX_UPLOAD_BYTES) {
-      refused.push(STR.converter.tooLarge(file.name, formatBytes(LIMITS.MAX_UPLOAD_BYTES)));
+      refused.push(STR.converter.tooLarge(file.name, UPLOAD_LIMIT));
     } else {
       const entry = { id: nextEntryId++, file, kind, target: DEFAULT_TARGET[kind], state: 'ready' };
       entries.push(entry);
@@ -165,7 +149,7 @@ function dropEntry(entry) {
 }
 
 function clearFinished() {
-  entries.filter(isFinished).forEach(dropEntry);
+  entries.filter(hasEnded).forEach(dropEntry);
   ui.pickButton.focus();
 }
 
@@ -281,13 +265,12 @@ function isReady(entry) {
   return entry.state === 'ready';
 }
 
-function isFinished(entry) {
-  return entry.state === 'failed'
-    || (entry.state === 'job' && TERMINAL_STATUSES.includes(entry.job.status));
+function hasEnded(entry) {
+  return entry.state === 'failed' || (entry.state === 'job' && isFinished(entry.job));
 }
 
 function updateControls() {
   ui.filesSection.hidden = entries.length === 0;
   ui.convertButton.disabled = converting || !entries.some(isReady);
-  ui.clearButton.hidden = !entries.some(isFinished);
+  ui.clearButton.hidden = !entries.some(hasEnded);
 }

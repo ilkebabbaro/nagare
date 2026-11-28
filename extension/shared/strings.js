@@ -30,6 +30,28 @@ export const STR = {
     copied: 'Comando copiato',
   },
 
+  // A newer extension installed next to the local component (docs/PROTOCOL.md,
+  // "Aggiornamento dell'estensione"); `version` is the one waiting to be loaded.
+  update: {
+    title: (version) => `Nagare è stato aggiornato alla ${version}.`,
+    outdatedTitle: 'Estensione da ricaricare',
+    outdatedText: (version) => `Il componente locale è già alla ${version}, `
+      + 'ma il browser usa ancora la versione precedente di Nagare.',
+    reloadText: 'Ricarica Nagare per usare la nuova versione.',
+    reload: 'Ricarica',
+    reloadLabel: (version) => `Ricarica Nagare alla ${version}`,
+    reloading: 'Ricarico Nagare…',
+    busy: 'Puoi ricaricare quando download, conversioni e invii a PoundSad sono finiti: '
+      + 'la ricarica li interromperebbe.',
+    movedText: "La ricarica non è bastata: il browser legge Nagare da un'altra cartella. "
+      + "Rimuovi l'estensione dal browser, poi caricala come decompressa da questa cartella:",
+    folder: '~/.local/share/nagare/extension',
+    copyFolder: 'Copia il percorso',
+    folderCopied: 'Percorso copiato',
+    packageText: "Per usarla installa nel browser il nuovo pacchetto dell'estensione "
+      + '(in Firefox il file .xpi firmato).',
+  },
+
   // Keys match the tools of the host's Hello message.
   missingTool: {
     ytdlp: "yt-dlp non trovato: esegui di nuovo l'installer.",
@@ -221,6 +243,9 @@ export const STR = {
       + 'riesegui bash install/install.sh.',
     [ERROR.HOST_DISCONNECTED]: "Il componente locale si è chiuso durante l'operazione.",
     [ERROR.HOST_OUTDATED]: 'Componente locale da aggiornare: riesegui bash install/install.sh.',
+    [ERROR.EXTENSION_OUTDATED]: 'Il componente locale è più recente di questa estensione: '
+      + 'ricarica Nagare.',
+    [ERROR.BUSY]: 'Aspetta che download e conversioni siano finiti.',
     [ERROR.TIMEOUT]: 'Il componente locale non ha risposto in tempo.',
     [ERROR.BAD_REQUEST]: 'Richiesta non valida.',
     [ERROR.UNSUPPORTED_URL]: 'Indirizzo non supportato: serve un video di YouTube o un post di Instagram.',

@@ -63,6 +63,16 @@ export function isFinished(job) {
   return TERMINAL_STATUSES.includes(job.status);
 }
 
+/**
+ * True while a job still needs the connection to the local component: it is queued or running,
+ * or a manual PoundSad send of it is in progress (PoundSadOutcome with ok: null).
+ * @param {{ status: string, poundsad?: { ok: boolean | null } | null }} job
+ * @returns {boolean}
+ */
+export function isBusy(job) {
+  return !isFinished(job) || job.poundsad?.ok === null;
+}
+
 export const JOB_STAGE = Object.freeze({
   UPLOAD: 'upload',
   DOWNLOAD: 'download',

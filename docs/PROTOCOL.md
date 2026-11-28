@@ -78,8 +78,9 @@ estensione, quindi la versione dei file dell'estensione su disco è sempre quell
 
 `extension.reload` (solo service worker) chiama `chrome.runtime.reload()` dopo aver risposto. Lo
 rifiuta con `BAD_REQUEST` se `update.reloadable` non è vero, e con `BUSY` se ci sono job
-`queued` o `running`: ricaricare chiude la connessione con il componente locale e
-interromperebbe download e conversioni. La UI mostra il pulsante «Ricarica» solo quando
+`queued` o `running` o un invio manuale a PoundSad in corso (`poundsad.ok === null`; `isBusy()` in
+`protocol.js`): ricaricare chiude la connessione con il componente locale e interromperebbe
+download, conversioni e invii. La UI mostra il pulsante «Ricarica» solo quando
 `update.reloadable` è vero, e lo disattiva con una spiegazione finché ci sono job attivi.
 
 Se dopo una ricarica la versione resta indietro, il browser legge l'estensione da un'altra

@@ -45,9 +45,11 @@ export async function request(type, payload = {}) {
 
 /**
  * Tells whether the local component answers. Never throws: a missing component, or a service
- * worker that cannot be reached, is part of the status.
- * @returns {Promise<{ connected: true, hello: object }
- *   | { connected: false, error: { code: string, message: string } }>}
+ * worker that cannot be reached, is part of the status. `update` comes with a newer local
+ * component, whose extension the browser has not loaded yet.
+ * @returns {Promise<{ connected: true, hello: object, update?: Update }
+ *   | { connected: false, error: { code: string, message: string }, update?: Update }>}
+ * @typedef {{ version: string, reloadable: boolean }} Update
  */
 export async function getHostStatus() {
   try {
@@ -55,6 +57,26 @@ export async function getHostStatus() {
   } catch (error) {
     return { connected: false, error: { code: error.code, message: error.message } };
   }
+}
+
+/**
+ * Reloads the extension, so that the browser runs the files the installer replaced. The pages
+ * close with the reload; a failure means that nothing happened.
+ * @returns {Promise<{}>}
+ * @throws {NagareError} BUSY while a download or a conversion is active, BAD_REQUEST when the
+ *   extension is not one that a reload updates
+ */
+export function reloadExtension() {
+  return request(MSG.EXTENSION_RELOAD);
+}
+
+/**
+ * The version for which extension.reload was last used.
+ * @returns {Promise<string | null>}
+ */
+export async function getReloadedFor() {
+  const { [STORAGE.RELOADED_FOR]: version } = await chrome.storage.local.get(STORAGE.RELOADED_FOR);
+  return typeof version === 'string' ? version : null;
 }
 
 /**

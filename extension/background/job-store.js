@@ -2,7 +2,7 @@
  * Jobs in chrome.storage.session, one key per job, where the pages watch them.
  * Operations run one at a time, so their read-then-write steps never interleave.
  */
-import { JOB_STAGE, JOB_STATUS, STORAGE, isFinished } from '../shared/protocol.js';
+import { JOB_STAGE, JOB_STATUS, STORAGE, isBusy, isFinished } from '../shared/protocol.js';
 
 const MAX_JOBS = 50;
 
@@ -61,6 +61,14 @@ export async function readJob(jobId) {
   const key = jobKey(jobId);
   const { [key]: job } = await chrome.storage.session.get(key);
   return job ?? null;
+}
+
+/**
+ * Tells whether a download or a conversion is queued or running.
+ * @returns {Promise<boolean>}
+ */
+export async function hasActiveJobs() {
+  return (await readJobs()).some(isBusy);
 }
 
 /**

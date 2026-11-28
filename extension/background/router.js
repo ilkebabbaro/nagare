@@ -2,12 +2,13 @@
  * Answers the requests of the extension's own pages (docs/PROTOCOL.md, "Messaggi"): a few are
  * handled here, the others are forwarded to the native host.
  */
-import { ERROR, MSG, PROTOCOL_VERSION } from '../shared/protocol.js';
+import { ERROR, MSG, PROTOCOL_VERSION, STORAGE } from '../shared/protocol.js';
 import { ProtocolError, toErrorShape } from './errors.js';
 import { withInstagramCookies } from './instagram-session.js';
-import { clearFinishedJobs } from './job-store.js';
+import { clearFinishedJobs, hasActiveJobs } from './job-store.js';
 import { sendJob } from './poundsad-send.js';
 import { cacheProbe, getCachedProbe } from './probe-cache.js';
+import { VERDICT, helloVerdict } from './update-check.js';
 
 /**
  * Builds the chrome.runtime.onMessage listener. Answers are { ok: true, result } or
@@ -44,6 +45,8 @@ async function handle(host, message) {
     case MSG.JOBS_CLEAR:
       await clearFinishedJobs();
       return {};
+    case MSG.EXTENSION_RELOAD:
+      return reloadExtension(host);
     case MSG.MEDIA_PROBE:
       return probe(host, payload);
     case MSG.MEDIA_DOWNLOAD:
@@ -68,16 +71,64 @@ async function handle(host, message) {
 
 /**
  * host.status never fails: a missing or broken host is part of the status, and so is a host
- * that speaks another protocol version (the installer has to be run again).
+ * that speaks another protocol version or that the installer has updated together with the
+ * extension files the browser has not loaded yet (docs/PROTOCOL.md, "HostStatus").
  */
 async function hostStatus(host) {
+  let hello;
   try {
-    const hello = await host.hello();
-    if (hello.protocol !== PROTOCOL_VERSION) throw new ProtocolError(ERROR.HOST_OUTDATED);
-    return { connected: true, hello };
+    hello = await host.hello();
   } catch (error) {
     return { connected: false, error: toErrorShape(error) };
   }
+  const running = { protocol: PROTOCOL_VERSION, version: chrome.runtime.getManifest().version };
+  switch (helloVerdict(hello, running)) {
+    case VERDICT.CURRENT:
+      return { connected: true, hello };
+    case VERDICT.UPDATE:
+      return { connected: true, hello, update: await updateFor(hello) };
+    case VERDICT.EXTENSION_OUTDATED:
+      return {
+        connected: false,
+        error: toErrorShape(new ProtocolError(ERROR.EXTENSION_OUTDATED)),
+        update: await updateFor(hello),
+      };
+    default:
+      return { connected: false, error: toErrorShape(new ProtocolError(ERROR.HOST_OUTDATED)) };
+  }
+}
+
+async function updateFor(hello) {
+  return { version: String(hello.version), reloadable: await isUnpacked() };
+}
+
+/**
+ * Only an extension loaded as unpacked ("development") reloads from files the installer can
+ * replace. management.getSelf needs no permission in Chromium and Firefox; should a browser
+ * lack it, the UI explains how to install the new package instead.
+ */
+async function isUnpacked() {
+  try {
+    const self = await chrome.management?.getSelf?.();
+    return self?.installType === 'development';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * extension.reload: reloading closes the native port, so it waits until no job is active.
+ * The version is remembered first, so that the pages can tell when a reload did not bring it
+ * (the browser reads the extension from another folder).
+ */
+async function reloadExtension(host) {
+  const { update } = await hostStatus(host);
+  if (update?.reloadable !== true) throw new ProtocolError(ERROR.BAD_REQUEST);
+  if (await hasActiveJobs()) throw new ProtocolError(ERROR.BUSY);
+  await chrome.storage.local.set({ [STORAGE.RELOADED_FOR]: update.version });
+  // The answer is posted as soon as this promise settles, before any timer runs.
+  setTimeout(() => chrome.runtime.reload(), 0);
+  return {};
 }
 
 async function probe(host, payload) {

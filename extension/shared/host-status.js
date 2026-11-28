@@ -1,15 +1,18 @@
 /**
  * Native host status, shared by the popup and the converter: at start-up each page asks once,
- * then shows what to do when the host cannot be reached, hints for missing tools, and the
- * output folder with its "Apri" button.
+ * then shows what to do when the host cannot be reached, a newer extension waiting to be
+ * loaded, hints for missing tools, and the output folder with its "Apri" button.
  */
 
-import { ERROR } from './protocol.js';
-import { getHostStatus, openFolder } from './client.js';
+import { ERROR, isBusy } from './protocol.js';
+import {
+  getHostStatus, getReloadedFor, openFolder, reloadExtension, watchJobs,
+} from './client.js';
 import { announce, h, showMessage } from './dom.js';
 import { shortPath } from './format.js';
 import { icon, iconButton } from './icons.js';
 import { STR, messageFor } from './strings.js';
+import { OFFER, updateNotice } from './update-text.js';
 
 const COPIED_FEEDBACK_MS = 1500;
 
@@ -22,12 +25,16 @@ const COPIED_FEEDBACK_MS = 1500;
  * @returns {Promise<object>} HostStatus (docs/PROTOCOL.md)
  */
 export async function showHostStatus({ notice, folder, tools }) {
-  const status = await getHostStatus();
+  const [status, reloadedFor] = await Promise.all([
+    getHostStatus(),
+    getReloadedFor().catch(() => null),
+  ]);
+  const update = status.update && updateSection(status, reloadedFor);
   const content = status.connected
-    ? toolHints(status.hello.tools, tools)
-    : hostNotice(status.error);
-  if (content) notice.replaceChildren(content);
-  notice.hidden = !content;
+    ? [update, toolHints(status.hello.tools, tools)].filter(Boolean)
+    : [update || hostNotice(status.error)];
+  notice.replaceChildren(...content);
+  notice.hidden = content.length === 0;
   if (status.connected) {
     folder.replaceChildren(...folderFacts(status.hello.outputDir));
     folder.hidden = false;
@@ -57,12 +64,81 @@ function noticeText(error) {
   }
 }
 
-function commandLine(command) {
-  const copy = iconButton('copy', STR.host.copy);
+/**
+ * A newer extension is installed: the way to load it, which is the only way out when the
+ * protocol changed (EXTENSION_OUTDATED), so the installer command is not offered then.
+ */
+function updateSection(status, reloadedFor) {
+  const { offer, title, text } = updateNotice(status, reloadedFor);
+  return h('section', { class: 'notice' },
+    h('h2', { class: 'notice-title' }, title),
+    h('p', { class: 'hint' }, text),
+    offer === OFFER.RELOAD && reloadAction(status.update.version, !status.connected),
+    offer === OFFER.MOVED && commandLine(STR.update.folder, {
+      copy: STR.update.copyFolder,
+      copied: STR.update.folderCopied,
+    }));
+}
+
+/**
+ * «Ricarica», off while a job is active because the reload would stop it. It stays focusable
+ * (aria-disabled) and points at the reason; the job watch turns it back on.
+ * @param {string} version
+ * @param {boolean} primary the only action of the page, when nothing else works
+ */
+function reloadAction(version, primary) {
+  const reason = h('p', { class: 'hint', id: 'reload-reason', hidden: true }, STR.update.busy);
+  const message = h('p', { class: 'hint', hidden: true });
+  const button = h('button', {
+    class: primary ? 'button button-primary notice-action' : 'button notice-action',
+    type: 'button',
+    'aria-label': STR.update.reloadLabel(version),
+  }, STR.update.reload);
+  let jobsActive = false;
+  let reloading = false;
+  const show = () => {
+    button.setAttribute('aria-disabled', String(jobsActive || reloading));
+    button.setAttribute('aria-busy', String(reloading));
+    reason.hidden = !jobsActive;
+    if (jobsActive) button.setAttribute('aria-describedby', reason.id);
+    else button.removeAttribute('aria-describedby');
+  };
+  watchJobs((jobs) => {
+    const active = jobs.some(isBusy);
+    // The reason under the button replaces a BUSY error; a job that ends clears it as well.
+    if (active !== jobsActive && !reloading) showMessage(message, '');
+    jobsActive = active;
+    show();
+  });
+  button.addEventListener('click', async () => {
+    if (jobsActive || reloading) return;
+    reloading = true;
+    show();
+    showMessage(message, STR.update.reloading);
+    try {
+      await reloadExtension(); // the page closes with the reload
+    } catch (error) {
+      // BUSY: a job started just now, and the watch is about to turn the button off.
+      reloading = false;
+      show();
+      showMessage(message, messageFor(error), true);
+    }
+  });
+  show();
+  return [button, reason, message];
+}
+
+/**
+ * Text to copy, such as a command or a path, with its copy button.
+ * @param {string} command
+ * @param {{ copy: string, copied: string }} [labels] the button and what it announces
+ */
+function commandLine(command, labels = { copy: STR.host.copy, copied: STR.host.copied }) {
+  const copy = iconButton('copy', labels.copy);
   copy.addEventListener('click', async () => {
     await navigator.clipboard.writeText(command);
     copy.replaceChildren(icon('check'));
-    announce(STR.host.copied);
+    announce(labels.copied);
     setTimeout(() => copy.replaceChildren(icon('copy')), COPIED_FEEDBACK_MS);
   });
   return h('p', { class: 'command' }, h('code', null, command), copy);

@@ -35,7 +35,7 @@ TEMPLATE = "packaging/LEGGIMI.md.in"
 FIREFOX_ID = "{3da2637c-4642-4243-9707-7aa5f11a6a36}"
 
 # Repository paths every bundle carries at the same place; folders go whole.
-SOURCES = ("extension", "host/nagare-host", "host/nagare_host", "install", "tools/extension-id.py")
+SOURCES = ("LICENSE", "extension", "host/nagare-host", "host/nagare_host", "install", "tools/extension-id.py")
 # Files inside those folders that the installer or the host launcher open by name.
 REQUIRED = (
     MANIFEST, "host/nagare_host/main.py",

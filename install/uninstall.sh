@@ -14,8 +14,9 @@ usage() {
   cat <<'EOF'
 Uso: install/uninstall.sh
 
-Rimuove Nagare da tutti i browser: componente locale, manifest, relay, unità
-systemd, strumenti privati e configurazione. I file scaricati restano dove sono.
+Rimuove Nagare da tutti i browser: componente locale, estensione copiata,
+manifest, relay, unità systemd, permessi Flatpak, strumenti privati e
+configurazione. I file scaricati restano dove sono.
 EOF
 }
 
@@ -48,14 +49,17 @@ remove_relay() {
   fi
 }
 
-# Removes Nagare's own grant only; flatpak records it as a negated entry.
+# Removes Nagare's own grants only: the one on EXTENSION_DIR and the one Nagare 1.1
+# made on the folder it was run from. flatpak records each as a negated entry.
 remove_extension_access() {
-  local overrides
+  local folder folders
   command -v flatpak >/dev/null || return 0
-  overrides=$(flatpak override --user --show "$FLATPAK_APP" 2>/dev/null) || return 0
-  [[ $overrides == *"$EXTENSION_DIR:ro"* ]] || return 0
-  system flatpak override --user "--nofilesystem=$EXTENSION_DIR" "$FLATPAK_APP"
-  ok "$BROWSER_LABEL Flatpak non legge più $EXTENSION_DIR"
+  mapfile -t folders < <(old_extension_grants "$FLATPAK_APP")
+  if has_read_only_grant "$FLATPAK_APP" "$EXTENSION_DIR"; then folders+=("$EXTENSION_DIR"); fi
+  for folder in "${folders[@]}"; do
+    system flatpak override --user "--nofilesystem=$folder" "$FLATPAK_APP"
+    ok "$BROWSER_LABEL Flatpak non legge più $folder"
+  done
 }
 
 remove_browser() { # BROWSER
@@ -67,7 +71,7 @@ remove_browser() { # BROWSER
 
 remove_files() {
   rm -rf "$DATA_DIR" "${CONFIG_FILE%/*}" "$CACHE_HOME/nagare"
-  ok "Rimossi componente locale, strumenti privati, configurazione e cache"
+  ok "Rimossi componente locale, estensione, strumenti privati, configurazione e cache"
 }
 
 # Removes FOLDER and then each parent left empty, up to HOME. rmdir refuses

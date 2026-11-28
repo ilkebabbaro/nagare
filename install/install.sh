@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs Nagare's local component (the native host) for Opera, Chrome, Edge,
-# Brave and Firefox, native and/or Flatpak. Re-running it updates the
+# Brave and Firefox, native and/or Flatpak, and copies the extension next to it,
+# to the folder the browser loads it from. Re-running it updates the
 # installation in place. It never uses sudo.
 #
 # Development aid: NAGARE_SKIP_SYSTEM=1 prints the systemctl and flatpak commands
@@ -20,12 +21,19 @@ BROWSER_REQUEST=
 TARGET=auto
 ASSUME_YES=0
 FETCH_TOOLS=1
+# What this run found and did, for the final message.
+UPDATE=0         # the extension folder was already there
+MOVED=0          # the browser loaded the extension from another folder until now
+OLD_GRANTS=0     # a Flatpak browser still had Nagare 1.1's grant on that folder
+EXTENSION_KEPT=0 # a Firefox bundle left the Chromium copy in place
+RESTART=()       # Flatpak browsers that need a restart to read the extension
 
 usage() {
   cat <<'EOF'
 Uso: install/install.sh [--browser B] [--target T] [--yes] [--no-deps]
 
-Installa il componente locale di Nagare. Rieseguirlo aggiorna l'installazione.
+Installa il componente locale di Nagare e copia l'estensione nella cartella da
+cui la carica il browser. Rieseguirlo aggiorna l'installazione.
 
   --browser B  opera, chrome, edge, brave, firefox, all oppure auto (i browser
                installati); più valori separati da virgole. Predefinito: il
@@ -96,6 +104,34 @@ check_ffmpeg() {
   fi
   ok "ffmpeg: $(find_tool ffmpeg)"
   ok "ffprobe: $(find_tool ffprobe)"
+}
+
+# This copy of Nagare must stay out of the folders the installer replaces and the
+# uninstaller removes, or it would copy onto itself.
+check_source() {
+  local data
+  data=$(realpath -m "$DATA_DIR")
+  if [[ $REPO_DIR/ == "$data"/* ]]; then
+    die "Questa copia di Nagare è dentro $(tilde "$DATA_DIR"), la cartella che l'installer gestisce." \
+      "Estrai il pacchetto altrove, per esempio nella home, ed esegui l'installer da lì."
+  fi
+  if [[ $data/ == "$SOURCE_EXTENSION_DIR"/* || $data/ == "$REPO_DIR/host"/* ]]; then
+    die "$DATA_DIR è dentro questa copia di Nagare: imposta XDG_DATA_HOME altrove."
+  fi
+}
+
+# Creates DATA_DIR and WORK_DIR, the scratch folder that goes away on exit. A lock
+# keeps two installers apart, so the leftovers of an interrupted run can go.
+prepare_data_dir() {
+  local lock
+  mkdir -p "$DATA_DIR"
+  if command -v flock >/dev/null; then
+    exec {lock}>"$DATA_DIR/.lock"
+    flock -n "$lock" || die "Un'altra installazione di Nagare è in corso: aspetta che finisca e riprova."
+  fi
+  rm -rf "$DATA_DIR"/.install.??????
+  WORK_DIR=$(mktemp -d "$DATA_DIR/.install.XXXXXX")
+  trap 'rm -rf "$WORK_DIR"' EXIT
 }
 
 # The has_* checks read the browser_info of the current browser.
@@ -169,7 +205,7 @@ choose_targets() {
 }
 
 extension_id() { # [--gecko]
-  python3 -I "$REPO_DIR/tools/extension-id.py" "$@" "$EXTENSION_DIR/manifest.json"
+  python3 -I "$REPO_DIR/tools/extension-id.py" "$@" "$SOURCE_EXTENSION_DIR/manifest.json"
 }
 
 # Firefox has its own ID; the Chromium browsers share the one fixed by the key.
@@ -275,6 +311,88 @@ install_host() {
   ok "Componente locale: $(tilde "$HOST_DIR")"
 }
 
+# Succeeds when the extension in FOLDER is the Chromium one: only that has a "key".
+is_chromium_extension() { # FOLDER
+  python3 -I "$REPO_DIR/tools/extension-id.py" "$1/manifest.json" >/dev/null 2>&1
+}
+
+# Copies the extension to EXTENSION_DIR, the folder the browser loads it from.
+#
+# A Flatpak browser reads that folder through a bind mount made when it starts,
+# and the mount follows the folder itself: swapping in a new folder would leave a
+# running browser on the old one, emptied once deleted, and «Ricarica» would load
+# nothing. So the folder stays and only its content changes: the new copy is built
+# in WORK_DIR, a sibling on the same file system, then each file is renamed over
+# the old one and the files the new version dropped go last. A file is never seen
+# half-written, and the copy is mixed only for the few milliseconds the renames
+# take; a run interrupted in between is completed by the next one.
+install_extension() {
+  local staging=$WORK_DIR/extension found
+  if [[ -L $EXTENSION_DIR || (-e $EXTENSION_DIR && ! -d $EXTENSION_DIR) ]]; then
+    die "$EXTENSION_DIR non è una cartella: spostalo o cancellalo e riprova."
+  fi
+  # The Chromium browsers need their copy; a Firefox bundle has the .xpi instead.
+  if [[ -d $EXTENSION_DIR ]] && is_chromium_extension "$EXTENSION_DIR" \
+    && ! is_chromium_extension "$SOURCE_EXTENSION_DIR"; then
+    warn "$(tilde "$EXTENSION_DIR") resta quella per Opera, Chrome, Edge e Brave, che la caricano da lì: per Firefox usa l'XPI di questo pacchetto."
+    EXTENSION_KEPT=1
+    return 0
+  fi
+  # Hidden files and editor backups stay out, as in the bundles (tools/build-dist.py).
+  local junk=(\( -name '.*' -o -name '*~' -o -name __pycache__ -o -name '*.pyc' \))
+  found=$(find "$SOURCE_EXTENSION_DIR" -mindepth 1 "${junk[@]}" -prune \
+    -o \( \( ! -type f ! -type d \) -o -iname '*.pem' \) -print -quit)
+  [[ -z $found ]] \
+    || die "$found: l'estensione può contenere solo file regolari e mai una chiave privata (.pem)."
+  cp -R "$SOURCE_EXTENSION_DIR" "$staging"
+  find "$staging" -mindepth 1 "${junk[@]}" -prune -exec rm -rf {} +
+  chmod -R u=rwX,go=rX "$staging"
+  python3 -I - "$staging" "$EXTENSION_DIR" <<'EOF'
+import os
+import shutil
+import sys
+from pathlib import Path
+
+staging, target = (Path(arg) for arg in sys.argv[1:])
+if not target.exists():
+    staging.rename(target)  # a first installation: the whole folder in one step
+    sys.exit()
+
+
+def remove(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    elif path.exists() or path.is_symlink():
+        path.unlink()
+
+
+kept = set()
+for root, folders, files in os.walk(staging):
+    relative = Path(root).relative_to(staging)
+    for name in folders:
+        kept.add(relative / name)
+        path = target / relative / name
+        if path.is_symlink() or not path.is_dir():
+            remove(path)
+            path.mkdir()
+        path.chmod(0o755)
+    for name in files:
+        kept.add(relative / name)
+        path = target / relative / name
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        os.replace(Path(root) / name, path)  # atomic: old file or new file, never half
+
+for root, folders, files in os.walk(target, topdown=False):
+    relative = Path(root).relative_to(target)
+    for name in folders + files:
+        if relative / name not in kept:
+            remove(Path(root) / name)
+target.chmod(0o755)
+EOF
+  ok "Estensione: $(tilde "$EXTENSION_DIR")"
+}
+
 # Records the tool paths in host.json and keeps every other setting, such as outputDir.
 write_config() {
   local ytdlp deno
@@ -352,13 +470,27 @@ install_relay() { # RELAY_DIR
   ok "Relay: $(tilde "$1")/relay.py"
 }
 
-# "Load unpacked" needs read access to the extension, which lives outside the sandbox.
+# "Load unpacked" needs read access to the extension, which lives outside the
+# sandbox. Nagare 1.1 granted the folder it was run from: once the new grant is
+# there, that one goes.
 grant_extension_access() {
+  local folder old
   command -v flatpak >/dev/null || return 0
-  if confirm "Consento a $BROWSER_LABEL Flatpak di leggere $EXTENSION_DIR (sola lettura)?"; then
+  mapfile -t old < <(old_extension_grants "$FLATPAK_APP")
+  if ((${#old[@]})); then OLD_GRANTS=1; fi
+  if has_read_only_grant "$FLATPAK_APP" "$EXTENSION_DIR"; then
+    ok "$BROWSER_LABEL Flatpak può già leggere $(tilde "$EXTENSION_DIR")"
+  elif confirm "Consento a $BROWSER_LABEL Flatpak di leggere $EXTENSION_DIR (sola lettura)?"; then
     system flatpak override --user "--filesystem=$EXTENSION_DIR:ro" "$FLATPAK_APP"
     ok "$BROWSER_LABEL Flatpak può leggere l'estensione (dal prossimo avvio del browser)"
+    RESTART+=("$BROWSER_LABEL")
+  else
+    return 0
   fi
+  for folder in "${old[@]}"; do
+    system flatpak override --user "--nofilesystem=$folder" "$FLATPAK_APP"
+    ok "$BROWSER_LABEL Flatpak non legge più $folder, da cui le versioni precedenti caricavano l'estensione"
+  done
 }
 
 configure_flatpak() { # BROWSER
@@ -448,24 +580,76 @@ install_units() {
   ok "systemd: nagare-host.socket in ascolto per ${apps[*]}"
 }
 
-print_next_steps() {
-  local browser
-  printf "\nFatto. Ora carica l'estensione:\n"
+# How to load the extension, for each browser chosen. Sets SHOWN when a step
+# names EXTENSION_DIR.
+print_browser_steps() {
+  local browser folder
+  SHOWN=0
   for browser in "${SELECTED[@]}"; do
     browser_info "$browser"
     if [[ $browser != firefox ]]; then
       printf '  %-8s %s → modalità sviluppatore → carica %s come estensione decompressa\n' \
         "$BROWSER_LABEL" "$BROWSER_PAGE" "$EXTENSION_DIR"
+      SHOWN=1
     elif [[ -f $REPO_DIR/packaging/firefox/manifest.overlay.json ]]; then
       # In the repository the manifest is the Chromium one; bundles ship Firefox's.
       printf '  %-8s crea il pacchetto con «python3 tools/build-dist.py» e carica quello per Firefox da dist/ (vedi README)\n' \
         "$BROWSER_LABEL"
     else
+      folder=$EXTENSION_DIR SHOWN=1
+      if ((EXTENSION_KEPT)); then folder=$SOURCE_EXTENSION_DIR SHOWN=0; fi
       printf '  %-8s %s → «Carica componente aggiuntivo temporaneo…» → %s/manifest.json\n' \
-        "$BROWSER_LABEL" "$BROWSER_PAGE" "$EXTENSION_DIR"
-      printf "  %-8s per tenerla anche dopo il riavvio installa l'XPI firmato (vedi LEGGIMI.md)\n" ""
+        "$BROWSER_LABEL" "$BROWSER_PAGE" "$folder"
+      if ((UPDATE && !MOVED)); then
+        # A signed .xpi does not come from the folder: «Ricarica» cannot update it.
+        printf "  %-8s con l'XPI firmato: firma e installa l'XPI nuovo di questo pacchetto (vedi LEGGIMI.md)\n" ""
+      else
+        printf "  %-8s per tenerla anche dopo il riavvio installa l'XPI firmato (vedi LEGGIMI.md)\n" ""
+      fi
     fi
   done
+}
+
+print_next_steps() {
+  local browser chromium=0 bundle=0 restart
+  for browser in "${SELECTED[@]}"; do
+    if [[ $browser != firefox ]]; then chromium=1; fi
+  done
+  if [[ -f $REPO_DIR/install/browser ]]; then bundle=1; fi
+  if ((EXTENSION_KEPT)); then
+    printf "\nFatto. Ora carica l'estensione:\n"
+  elif ((MOVED)); then
+    printf "\nFatto. Da questa versione il browser carica Nagare da una cartella fissa, %s.\n" "$EXTENSION_DIR"
+    printf "Togli la Nagare caricata finora dalla pagina delle estensioni e carica questa:\n"
+  elif ((UPDATE)); then
+    printf '\nFatto. Estensione aggiornata in %s.\n' "$EXTENSION_DIR"
+    printf "Se Nagare è già caricata da lì, premi «Ricarica» nel popup; altrimenti caricala:\n"
+  else
+    printf "\nFatto. Ora carica l'estensione:\n"
+  fi
+  print_browser_steps
+  if ((${#RESTART[@]})); then
+    restart=${RESTART[*]}
+    printf 'Chiudi e riapri prima %s Flatpak: il permesso di lettura vale dal prossimo avvio.\n' "${restart// /, }"
+  fi
+  if ((EXTENSION_KEPT || (UPDATE && !MOVED))); then return 0; fi
+  if ((SHOWN)); then
+    printf "La cartella è nascosta: nella finestra di scelta premi Ctrl+H oppure scrivi il percorso.\n"
+  fi
+  if ((bundle)); then
+    printf "\nPer aggiornare in futuro basta estrarre il nuovo pacchetto, eseguire il suo install/install.sh"
+  else
+    printf '\nPer aggiornare in futuro basta «git pull», rieseguire install/install.sh'
+  fi
+  if ((chromium)); then
+    printf " e premere «Ricarica» nel popup di Nagare.\n"
+  else
+    printf " e installare l'XPI nuovo, firmato.\n"
+  fi
+  if ((bundle && chromium)); then
+    printf 'Questa cartella (%s) ora si può cancellare: per disinstallare basta install/uninstall.sh di un pacchetto di Nagare.\n' \
+      "$(tilde "$REPO_DIR")"
+  fi
 }
 
 main() {
@@ -478,17 +662,21 @@ main() {
   choose_browsers
   read_extension_ids
 
-  mkdir -p "$DATA_DIR"
-  WORK_DIR=$(mktemp -d "$DATA_DIR/.install.XXXXXX")
-  trap 'rm -rf "$WORK_DIR"' EXIT
+  check_source
+  prepare_data_dir
+  if [[ -d $EXTENSION_DIR ]]; then UPDATE=1; fi
+  # An older installation without the extension folder loaded it from elsewhere.
+  if ((!UPDATE)) && [[ -e $HOST_DIR ]]; then MOVED=1; fi
 
   # yt-dlp does the downloads; deno runs the JavaScript that YouTube requires.
   ensure_tool yt-dlp "Nagare non potrà scaricare nulla"
   ensure_tool deno "YouTube potrebbe non funzionare"
   install_host
+  install_extension
   write_config
   for browser in "${SELECTED[@]}"; do configure_browser "$browser"; done
   install_units
+  if ((OLD_GRANTS)); then MOVED=1; fi
   print_next_steps
 }
 

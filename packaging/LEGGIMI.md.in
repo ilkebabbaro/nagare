@@ -7,16 +7,15 @@ computer.
 
 ## 1. Estrai il pacchetto
 
-Dalla cartella in cui hai scaricato l'archivio, estrailo in una cartella da tenere, per esempio la
-tua home:
+Dalla cartella in cui hai scaricato l'archivio, estrailo dove vuoi, per esempio nella tua home:
 
 ```sh
 tar -xzf @BUNDLE@.tar.gz -C ~
 cd ~/@BUNDLE@
 ```
 
-Non cancellare la cartella dopo l'installazione: serve per caricare, aggiornare e disinstallare
-Nagare.
+L'installer copia l'estensione in `~/.local/share/nagare/extension`, ed è da lì che @BROWSER@ la
+carica, non da questa cartella.
 
 ## 2. Installa il componente locale
 
@@ -38,8 +37,8 @@ Servono:
 - solo per @BROWSER@ Flatpak, systemd con il gestore utente attivo (`systemctl --user`).
 
 Con @BROWSER@ Flatpak l'installer chiede anche di consentire la sola lettura della cartella
-`extension`: il permesso vale dal successivo avvio, quindi chiudi e riapri @BROWSER@ prima di
-caricare l'estensione.
+`~/.local/share/nagare/extension`: il permesso vale dal successivo avvio, quindi chiudi e riapri
+@BROWSER@ prima di caricare l'estensione.
 
 ## 3. Carica l'estensione in @BROWSER@
 
@@ -51,6 +50,7 @@ caricare l'estensione.
 |---|---|
 | Video, audio e file convertiti | `~/Scaricati/Nagare` (la cartella Download del sistema) |
 | Componente locale | `~/.local/share/nagare/host` |
+| Estensione caricata da @BROWSER@ | `~/.local/share/nagare/extension` |
 | yt-dlp e deno scaricati dall'installer | `~/.local/share/nagare/bin` |
 | Configurazione | `~/.config/nagare/host.json` |
 | Manifest per @BROWSER@ nativo | `@NATIVE_HOSTS@/com.nagare.host.json` |
@@ -63,14 +63,14 @@ Nagare non sovrascrive mai un file esistente. Per scaricare altrove aggiungi
 
 ## Aggiornare e disinstallare
 
-- **Aggiornare Nagare**: estrai il nuovo pacchetto, esegui il suo `bash install/install.sh` e carica
-  di nuovo l'estensione come al punto 3; poi puoi cancellare la cartella della versione precedente.
+- **Aggiornare Nagare**: @UPDATE_STEPS@
 - **Aggiornare yt-dlp**, quando i download da YouTube iniziano a fallire: pulsante **Aggiorna**
   accanto a yt-dlp nel popup se l'ha scaricato l'installer, altrimenti il gestore di pacchetti del
   sistema.
-- **Disinstallare**: `bash install/uninstall.sh` rimuove componente locale, manifest, relay, unità
-  systemd, strumenti scaricati, configurazione e cache, per tutti i browser. I file scaricati e
-  convertiti restano dove sono. Poi togli l'estensione da `@EXTENSIONS_PAGE@`.
+- **Disinstallare**: `bash install/uninstall.sh`, da questo o da un altro pacchetto di Nagare,
+  rimuove componente locale, estensione copiata, manifest, relay, unità systemd, permessi Flatpak,
+  strumenti scaricati, configurazione e cache, per tutti i browser. I file scaricati e convertiti
+  restano dove sono. Poi togli l'estensione da `@EXTENSIONS_PAGE@`.
 
 ## Se qualcosa non va
 

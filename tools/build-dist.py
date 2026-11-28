@@ -51,10 +51,12 @@ CHROMIUM_STEPS = """\
 1. Apri `@EXTENSIONS_PAGE@`.
 2. Attiva **Modalità sviluppatore** (*Developer mode*).
 3. Scegli **@LOAD_BUTTON@** (*Load unpacked*)
-   e seleziona la cartella `extension` di questo pacchetto.
+   e seleziona la cartella `~/.local/share/nagare/extension`, dove l'installer ha copiato
+   l'estensione (il percorso esatto lo mostra l'installer alla fine). È una cartella nascosta:
+   nella finestra di scelta premi Ctrl+H oppure scrivi il percorso.
 
-@BROWSER@ legge l'estensione direttamente da quella cartella: se la sposti, riesegui
-`bash install/install.sh` e caricala di nuovo."""
+@BROWSER@ legge l'estensione da quella cartella, che l'installer aggiorna ogni volta che lo
+esegui. La cartella di questo pacchetto invece non serve più: puoi cancellarla."""
 
 FIREFOX_STEPS = """\
 Firefox tiene in modo permanente solo i componenti aggiuntivi firmati da Mozilla: senza firma
@@ -64,11 +66,12 @@ l'estensione resta caricata fino alla chiusura del browser.
 
 1. Apri `about:debugging#/runtime/this-firefox`.
 2. Scegli **Carica componente aggiuntivo temporaneo…** (*Load Temporary Add-on…*) e seleziona
-   `extension/manifest.json` di questo pacchetto.
+   `~/.local/share/nagare/extension/manifest.json`, la copia fatta dall'installer.
 
 **Per installarla in modo permanente** firmala una volta su addons.mozilla.org come componente
 aggiuntivo «non in elenco»: la firma è automatica e l'estensione non viene pubblicata. Il file da
-firmare è `@BUNDLE@.xpi`, in questa cartella.
+firmare è `@BUNDLE@.xpi`, in questa cartella: tienila finché non hai installato il file firmato,
+poi puoi cancellarla.
 
 1. Accedi a <https://addons.mozilla.org/developers/> con un account Mozilla.
 2. Invia un nuovo componente aggiuntivo (*Submit a New Add-on*), scegli la distribuzione «per
@@ -79,6 +82,18 @@ firmare è `@BUNDLE@.xpi`, in questa cartella.
 
 Firma il file così com'è: il componente locale autorizza solo l'ID scritto nel suo manifest.
 Firefox Flatpak (`org.mozilla.firefox`) è supportato in via sperimentale."""
+
+CHROMIUM_UPDATE = """\
+estrai il nuovo pacchetto, esegui il suo `bash install/install.sh` e premi
+  **Ricarica** nel popup di Nagare. Se finora @BROWSER@ caricava Nagare dalla cartella `extension`
+  di un pacchetto precedente alla 1.2.0, toglila da `@EXTENSIONS_PAGE@` e carica invece
+  `~/.local/share/nagare/extension` come al punto 3 (l'installer lo ricorda). Poi puoi cancellare
+  le cartelle dei pacchetti."""
+
+FIREFOX_UPDATE = """\
+estrai il nuovo pacchetto ed esegui il suo `bash install/install.sh`; poi
+  firma e installa il suo `.xpi` come al punto 3. Un componente aggiuntivo temporaneo caricato da
+  `~/.local/share/nagare/extension` si aggiorna invece con **Ricarica** nel popup di Nagare."""
 
 
 @dataclass(frozen=True)
@@ -95,6 +110,7 @@ class Browser:
     native_hosts: str        # host manifest folders, as in docs/ARCHITECTURE.md
     flatpak_hosts: str
     steps: str               # LEGGIMI.md: how to load the extension
+    update: str              # LEGGIMI.md: how to update it
     load_button: str = ""    # Chromium: "Load unpacked" as the browser says it in Italian
 
 
@@ -103,27 +119,31 @@ BROWSERS = {
         label="Chrome", page="chrome://extensions", flatpak="com.google.Chrome",
         native_hosts="~/.config/{google-chrome,google-chrome-beta,google-chrome-unstable}/NativeMessagingHosts",
         flatpak_hosts="~/.var/app/com.google.Chrome/config/google-chrome/NativeMessagingHosts",
-        steps=CHROMIUM_STEPS, load_button="Carica estensione non pacchettizzata"),
+        steps=CHROMIUM_STEPS, update=CHROMIUM_UPDATE,
+        load_button="Carica estensione non pacchettizzata"),
     "edge": Browser(
         label="Edge", page="edge://extensions", flatpak="com.microsoft.Edge",
         native_hosts="~/.config/{microsoft-edge,microsoft-edge-beta,microsoft-edge-dev}/NativeMessagingHosts",
         flatpak_hosts="~/.var/app/com.microsoft.Edge/config/microsoft-edge/NativeMessagingHosts",
-        steps=CHROMIUM_STEPS, load_button="Carica decompressa"),
+        steps=CHROMIUM_STEPS, update=CHROMIUM_UPDATE,
+        load_button="Carica decompressa"),
     "opera": Browser(
         label="Opera", page="opera://extensions", flatpak="com.opera.Opera",
         native_hosts="~/.config/{opera,opera-beta,opera-developer,google-chrome}/NativeMessagingHosts",
         flatpak_hosts="~/.var/app/com.opera.Opera/config/{opera,google-chrome}/NativeMessagingHosts",
-        steps=CHROMIUM_STEPS, load_button="Carica estensione decompressa"),
+        steps=CHROMIUM_STEPS, update=CHROMIUM_UPDATE,
+        load_button="Carica estensione decompressa"),
     "brave": Browser(
         label="Brave", page="brave://extensions", flatpak="com.brave.Browser",
         native_hosts="~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts",
         flatpak_hosts="~/.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser/NativeMessagingHosts",
-        steps=CHROMIUM_STEPS, load_button="Carica estensione non pacchettizzata"),
+        steps=CHROMIUM_STEPS, update=CHROMIUM_UPDATE,
+        load_button="Carica estensione non pacchettizzata"),
     "firefox": Browser(
         label="Firefox", page="about:addons", flatpak="org.mozilla.firefox",
         native_hosts="~/.mozilla/native-messaging-hosts",
         flatpak_hosts="~/.var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts",
-        steps=FIREFOX_STEPS),
+        steps=FIREFOX_STEPS, update=FIREFOX_UPDATE),
 }
 
 
@@ -272,6 +292,7 @@ def leggimi(template: str, name: str, root: str, version: str) -> str:
         "FLATPAK_HOSTS": browser.flatpak_hosts,
     }
     values["LOAD_STEPS"] = fill(browser.steps, values, f"passi per {name}")
+    values["UPDATE_STEPS"] = fill(browser.update, values, f"aggiornamento per {name}")
     return fill(template, values, TEMPLATE)
 
 

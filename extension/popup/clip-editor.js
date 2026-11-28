@@ -65,12 +65,21 @@ export function createClipEditor(ui, { onChange }) {
   let check = checkSections([]);
   const views = new Map(); // row id → its elements
 
+  // Arrow keys move through a radio group by changing the choice: taking the focus away then
+  // would leave the group. Only a choice made with the pointer goes on to the first field.
+  let pointerChoice = false;
+  ui.mode.addEventListener('pointerdown', () => { pointerChoice = true; });
+  ui.mode.addEventListener('keydown', () => { pointerChoice = false; });
   ui.mode.addEventListener('change', (event) => {
+    const fromPointer = pointerChoice;
+    pointerChoice = false;
     enabled = event.target.value === 'clips';
     if (enabled && rows.length === 0) rows.push(emptyRow(nextId++));
     render();
     edited();
-    if (enabled) focusField(rows.at(-1), 'start');
+    if (!enabled) return;
+    if (fromPointer) focusField(rows[0], 'start');
+    else announce(STR.clips.shown(rows.length));
   });
   ui.addButton.addEventListener('click', () => {
     if (rows.length >= LIMITS.MAX_SECTIONS) return;

@@ -53,9 +53,40 @@ async function dropOldestFinished() {
 }
 
 /**
+ * Reads one job.
+ * @param {string} jobId
+ * @returns {Promise<object | null>} the Job, or null when it is not (or no longer) stored
+ */
+export async function readJob(jobId) {
+  const key = jobKey(jobId);
+  const { [key]: job } = await chrome.storage.session.get(key);
+  return job ?? null;
+}
+
+/**
+ * Replaces the PoundSadOutcome of a stored job, keeping the rest of its latest snapshot.
+ * A job forgotten meanwhile ("Pulisci") is not brought back.
+ * @param {string} jobId
+ * @param {object} outcome PoundSadOutcome (docs/PROTOCOL.md)
+ * @returns {Promise<boolean>} false when the job is no longer stored
+ */
+export function savePoundSadOutcome(jobId, outcome) {
+  return serialize(async () => {
+    const job = await readJob(jobId);
+    if (!job) return false;
+    await chrome.storage.session.set({
+      [jobKey(jobId)]: { ...job, poundsad: outcome, updatedAt: Date.now() },
+    });
+    return true;
+  });
+}
+
+/**
  * Marks every queued or running job as failed, because the host that ran it is gone.
  * A job that was only sending its published files to PoundSad is done instead: the files are
- * in the output folder, and only the sending failed (docs/PROTOCOL.md, "Job").
+ * in the output folder, and only the sending failed (docs/PROTOCOL.md, "Job"). The same goes
+ * for a finished job still marked as sending: its manual send died with the host or with an
+ * earlier worker. Either way the outcome keeps the count of files that had already arrived.
  * @param {{ code: string, message: string }} error
  * @returns {Promise<void>}
  */
@@ -63,21 +94,29 @@ export function failActiveJobs({ code, message }) {
   return serialize(async () => {
     const updatedAt = Date.now();
     const failed = {};
+    const error = { code, message };
     for (const job of await readJobs()) {
-      if (isFinished(job)) continue;
       const base = { ...job, speed: null, eta: null, updatedAt };
-      const error = { code, message };
-      failed[jobKey(job.id)] = isSendingPublished(job)
-        ? { ...base, status: JOB_STATUS.DONE, stage: null, detail: null,
-          poundsad: { ok: false, error } }
-        : { ...base, status: JOB_STATUS.ERROR, error };
+      if (isSendingPublished(job)) {
+        failed[jobKey(job.id)] = { ...base, status: JOB_STATUS.DONE, stage: null, detail: null,
+          poundsad: { ok: false, count: sentCount(job.poundsad), error } };
+      } else if (!isFinished(job)) {
+        failed[jobKey(job.id)] = { ...base, status: JOB_STATUS.ERROR, error };
+      }
     }
     await chrome.storage.session.set(failed);
   });
 }
 
 function isSendingPublished(job) {
-  return job.stage === JOB_STAGE.SEND && Boolean(job.file || job.files?.length);
+  if (job.status === JOB_STATUS.DONE) return job.poundsad?.ok === null;
+  return !isFinished(job) && job.stage === JOB_STAGE.SEND && Boolean(job.file || job.files?.length);
+}
+
+/** Files already with PoundSad, from the last outcome the host or the worker wrote. */
+function sentCount(outcome) {
+  const count = outcome?.count;
+  return Number.isInteger(count) && count > 0 ? count : 0;
 }
 
 /**

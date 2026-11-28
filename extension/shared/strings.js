@@ -84,6 +84,10 @@ export const STR = {
     add: 'Aggiungi spezzone',
     remove: (n) => `Rimuovi lo spezzone ${n}`,
     added: (n) => `Spezzone ${n} aggiunto.`,
+    // Read when "Spezzoni" is chosen from the keyboard, which leaves the focus on the choice.
+    shown: (count) => (count === 1
+      ? 'Spezzoni: inizio e fine qui sotto.'
+      : `${count} spezzoni: inizio e fine qui sotto.`),
     removed: (n) => `Spezzone ${n} rimosso.`,
     limit: (max) => `Al massimo ${max} spezzoni.`,
     incomplete: 'Indica inizio e fine di ogni spezzone.',
@@ -125,17 +129,24 @@ export const STR = {
     canceled: 'Annullato',
     timeLeft: (time) => `ancora ${time}`,
     cancel: 'Annulla',
+    // During the send stage the download is over: only the send to PoundSad stops.
+    cancelSend: "Annulla l'invio a PoundSad",
     showInFolder: 'Mostra nella cartella',
     files: (count) => `${count} file`,
     // PoundSad on a finished row: the button, its busy label and the outcomes.
     sendToPoundSad: 'Invia a PoundSad',
     sendingToPoundSad: 'Invio a PoundSad…',
+    // `n` is the file on its way, out of `total`.
+    sendingFile: (n, total) => (total > 1 ? `Invio a PoundSad… (${n}/${total})` : 'Invio a PoundSad…'),
     sentToPoundSad: (count) => (count === 1 ? 'Inviato a PoundSad' : `${count} file inviati a PoundSad`),
     // The same outcome inside the meta line, before the file name that the ellipsis may cut.
     inPoundSad: (count) => (count === 1 ? 'inviato a PoundSad' : `${count} file inviati a PoundSad`),
     notSentToPoundSad: (message) => `Non inviato a PoundSad. ${message}`,
     partlySentToPoundSad: (sent, message) => `${sent} file ${sent === 1 ? 'inviato' : 'inviati'} `
       + `a PoundSad, gli altri no. ${message}`,
+    sendCanceled: (sent) => (sent > 0
+      ? `Invio a PoundSad annullato: ${sent} file ${sent === 1 ? 'inviato' : 'inviati'}.`
+      : 'Invio a PoundSad annullato.'),
     // Read to screen readers when a job ends, keyed by its final status.
     ended: {
       done: (title) => `Completato: ${title}`,

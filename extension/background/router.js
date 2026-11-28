@@ -6,6 +6,7 @@ import { ERROR, MSG, PROTOCOL_VERSION } from '../shared/protocol.js';
 import { ProtocolError, toErrorShape } from './errors.js';
 import { withInstagramCookies } from './instagram-session.js';
 import { clearFinishedJobs } from './job-store.js';
+import { sendJob } from './poundsad-send.js';
 import { cacheProbe, getCachedProbe } from './probe-cache.js';
 
 /**
@@ -49,6 +50,8 @@ async function handle(host, message) {
       return host.request(MSG.MEDIA_DOWNLOAD, await withInstagramCookies(payload));
     case MSG.TOOLS_UPDATE:
       return updateTools(host, payload);
+    case MSG.POUNDSAD_SEND_JOB:
+      return sendJob(host, payload);
     case MSG.CONVERT_BEGIN:
     case MSG.CONVERT_CHUNK:
     case MSG.CONVERT_COMMIT:

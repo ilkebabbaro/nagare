@@ -442,15 +442,11 @@ select.field {
   gap: var(--space-1);
 }
 
-/* What an action had to say, under the row: in progress, done (ok) or failed (error). */
+/* Under the row: a send to PoundSad on its way or stopped, or an action that failed (error). */
 .job > .job-note {
   grid-column: 1 / -1;
   color: var(--ink-2);
   font-size: var(--text-sm);
-}
-
-.job > .job-note.ok {
-  color: var(--ok);
 }
 
 .job > .job-note.error {

@@ -49,29 +49,50 @@ export function isSameMedia(tabUrl, probedUrl, info) {
   return key === mediaKey(probedUrl) || (Boolean(info?.id) && key === `${info.site}:${info.id}`);
 }
 
+// The main player of each kind of YouTube page. After a move inside the site (from a video to
+// a Short, say) the player of the previous kind stays in the page, hidden, with its old video.
+const WATCH_PLAYER = Object.freeze({ player: '#movie_player', video: 'video.html5-main-video' });
+const SHORTS_PLAYER = Object.freeze({ player: '#shorts-player', video: 'video' });
+
+/**
+ * The player whose time "Ora" reads on the page at `rawUrl`: on YouTube, the one of that kind
+ * of page; elsewhere none, and the page's videos are looked at instead.
+ * @param {string | undefined} rawUrl
+ * @returns {{ player: string, video: string } | null} CSS selectors: the player and its <video>
+ */
+export function playerFor(rawUrl) {
+  if (!mediaKey(rawUrl ?? '')?.startsWith('youtube:')) return null;
+  return new URL(rawUrl).pathname.startsWith('/shorts/') ? SHORTS_PLAYER : WATCH_PLAYER;
+}
+
 /**
  * Runs inside the page, so it must stand alone. On YouTube the main player wins over previews
  * and ads, which also play in <video> elements; elsewhere the video playing, else the largest
- * one in view.
+ * one in view. The page's own address comes back with the time: the site may have moved to
+ * another video since the popup looked at the tab.
+ * @param {{ player: string, video: string } | null} main see playerFor
  */
-function readPagePlayback() {
-  const player = document.querySelector('#movie_player');
-  const main = player?.querySelector('video.html5-main-video') ?? player?.querySelector('video')
-    ?? document.querySelector('video.html5-main-video');
+function readPagePlayback(main) {
+  const player = main ? document.querySelector(main.player) : null;
+  const own = player?.querySelector(main.video) ?? player?.querySelector('video') ?? null;
   const visibleArea = (video) => {
     const box = video.getBoundingClientRect();
     const width = Math.min(box.right, innerWidth) - Math.max(box.left, 0);
     const height = Math.min(box.bottom, innerHeight) - Math.max(box.top, 0);
     return Math.max(0, width) * Math.max(0, height);
   };
-  const videos = main ? [main] : [...document.querySelectorAll('video')];
+  // Hidden players keep their <video>: only the ones in view count, when there are any.
+  const all = [...document.querySelectorAll('video')];
+  const inView = all.filter((video) => visibleArea(video) > 0);
+  const videos = own ? [own] : (inView.length ? inView : all);
   const video = videos.find((candidate) => !candidate.paused && !candidate.ended)
     ?? videos.sort((a, b) => visibleArea(b) - visibleArea(a))[0];
-  if (!video) return { found: false, time: null };
+  const href = location.href;
+  if (!video) return { href, found: false, time: null };
   // While YouTube shows an ad, the main <video> plays the ad and its time is the ad's.
   const ad = Boolean(player?.classList.contains('ad-showing'));
   const time = video.currentTime;
-  return { found: true, time: !ad && Number.isFinite(time) ? time : null };
+  return { href, found: true, time: !ad && Number.isFinite(time) ? time : null };
 }
 
 async function activeTab() {
@@ -79,15 +100,40 @@ async function activeTab() {
   return tab ?? null;
 }
 
-async function readTab(tabId) {
+async function readTab(tabId, main) {
   if (!chrome.scripting?.executeScript) return null;
   try {
-    const [frame] = await chrome.scripting.executeScript({ target: { tabId }, func: readPagePlayback });
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: readPagePlayback,
+      args: [main],
+    });
     return frame?.result ?? null;
   } catch {
     // No access to the tab (another page, a browser page, activeTab expired): no "Ora".
     return null;
   }
+}
+
+/**
+ * Reads the playback of the active tab while it still shows the probed video. The page itself
+ * tells its address at the moment of reading, so a move inside the site after the tab was
+ * looked at is caught too; a move between kinds of page with the same video (a Short opened as
+ * a watch page) reads again with the right player.
+ * @returns {Promise<{ found: boolean, time: number | null } | null>}
+ */
+async function readMedia(probedUrl, info) {
+  const tab = await activeTab();
+  if (!tab || !isSameMedia(tab.url, probedUrl, info)) return null;
+  let main = playerFor(tab.url);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const result = await readTab(tab.id, main);
+    if (!result || !isSameMedia(result.href, probedUrl, info)) return null;
+    const actual = playerFor(result.href);
+    if (actual === main) return result;
+    main = actual;
+  }
+  return null;
 }
 
 /**
@@ -98,14 +144,7 @@ async function readTab(tabId) {
  *   at all; the reader gives null when it cannot read it right now (an ad, another page)
  */
 export async function connectPlayback(probedUrl, info) {
-  const tab = await activeTab();
-  if (!tab || !isSameMedia(tab.url, probedUrl, info)) return null;
-  const first = await readTab(tab.id);
+  const first = await readMedia(probedUrl, info);
   if (!first?.found) return null;
-  return async () => {
-    // The page may have moved on to another video since the popup opened.
-    const current = await activeTab();
-    if (!current || !isSameMedia(current.url, probedUrl, info)) return null;
-    return (await readTab(current.id))?.time ?? null;
-  };
+  return async () => (await readMedia(probedUrl, info))?.time ?? null;
 }

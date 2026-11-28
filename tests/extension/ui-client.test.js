@@ -40,40 +40,18 @@ test('getPoundSadStatus never throws: any failure reads as not installed', async
   assert.deepEqual(await getPoundSadStatus(), none);
 });
 
-test('sendToPoundSad sends every file of a job, one at a time and in order', async () => {
-  let inFlight = 0;
-  const sent = stubSendMessage(async () => {
-    inFlight += 1;
-    assert.equal(inFlight, 1, 'one request at a time');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    inFlight -= 1;
-    return { ok: true, result: { sound: { name: 'x' } } };
-  });
-  const job = { title: 'Me at the zoo', file: 'a.mp3', files: ['a.mp3', 'b.mp3', 'c.mp3'] };
-  assert.deepEqual(await sendToPoundSad(job), { sent: 3 });
-  assert.deepEqual(sent, ['a.mp3', 'b.mp3', 'c.mp3'].map((file) => ({
-    type: 'poundsad.send',
-    payload: { file, title: 'Me at the zoo' },
-  })));
+test('sendToPoundSad leaves the sending to the service worker, in one request', async () => {
+  const sent = stubSendMessage(() => ({ ok: true, result: { sent: 3 } }));
+  assert.deepEqual(await sendToPoundSad('j1'), { sent: 3 });
+  assert.deepEqual(sent, [{ type: 'poundsad.sendJob', payload: { jobId: 'j1' } }]);
 });
 
-test('sendToPoundSad falls back to Job.file and leaves out an empty title', async () => {
-  const sent = stubSendMessage(() => ({ ok: true, result: { sound: { name: 'x' } } }));
-  assert.deepEqual(await sendToPoundSad({ title: '', file: 'Clip.mp4' }), { sent: 1 });
-  assert.deepEqual(sent, [{ type: 'poundsad.send', payload: { file: 'Clip.mp4' } }]);
-});
-
-test('sendToPoundSad stops at the first error and tells how many files went', async () => {
-  const sent = stubSendMessage(({ payload }) => (payload.file === 'b.mp3'
-    ? { ok: false, error: { code: 'POUNDSAD_CLOSED', message: 'PoundSad è chiuso.' } }
-    : { ok: true, result: { sound: { name: 'x' } } }));
-  const job = { title: 'T', file: 'a.mp3', files: ['a.mp3', 'b.mp3', 'c.mp3'] };
-  await assert.rejects(sendToPoundSad(job), (error) => {
+test('sendToPoundSad passes on the error of the first file that did not go', async () => {
+  stubSendMessage(() => ({ ok: false, error: { code: 'POUNDSAD_CLOSED', message: 'PoundSad è chiuso.' } }));
+  await assert.rejects(sendToPoundSad('j1'), (error) => {
     assert.ok(error instanceof NagareError);
     assert.equal(error.code, 'POUNDSAD_CLOSED');
     assert.equal(error.message, 'PoundSad è chiuso.');
-    assert.equal(error.sent, 1);
     return true;
   });
-  assert.deepEqual(sent.map((message) => message.payload.file), ['a.mp3', 'b.mp3']);
 });

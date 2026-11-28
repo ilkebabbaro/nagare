@@ -4,7 +4,7 @@
  * jobs it keeps in chrome.storage.session. Shapes are described in docs/PROTOCOL.md.
  */
 import {
-  DEFAULT_SETTINGS, ERROR, INSTAGRAM_PERMISSIONS, LIMITS, MSG, STORAGE,
+  DEFAULT_SETTINGS, ERROR, INSTAGRAM_PERMISSIONS, MSG, STORAGE,
 } from './protocol.js';
 import { STR } from './strings.js';
 
@@ -156,29 +156,17 @@ export function watchPoundSad(callback) {
 }
 
 /**
- * Sends the files of a finished job to PoundSad, one at a time and in order, as the host takes
- * one file per request. It stops at the first failure, whose error also tells, in `sent`, how
- * many files had already gone.
- * @param {{ title?: string, file?: string | null, files?: string[] }} job a done Job
- * @returns {Promise<{ sent: number }>}
- * @throws {NagareError & { sent: number }}
+ * Sends the files of a finished job to PoundSad. The service worker does the sending, so it goes
+ * on if the page closes, and it records the progress and the outcome in the job's `poundsad`,
+ * which watchJobs delivers; after a stopped send it resumes from the first file that did not go.
+ * The answer comes only once every file is with PoundSad: each one may take minutes.
+ * @param {string} jobId a done Job
+ * @returns {Promise<{ sent: number }>} files sent by this request
+ * @throws {NagareError} the error of the first file that did not go (also in the outcome), or
+ *   BAD_REQUEST when the job is not done, has no files or is being sent already
  */
-export async function sendToPoundSad(job) {
-  const files = job.files?.length ? job.files : [job.file].filter(Boolean);
-  const title = typeof job.title === 'string' && job.title
-    ? job.title.slice(0, LIMITS.MAX_TITLE_LENGTH)
-    : null;
-  let sent = 0;
-  for (const file of files) {
-    try {
-      await request(MSG.POUNDSAD_SEND, title ? { file, title } : { file });
-    } catch (error) {
-      error.sent = sent;
-      throw error;
-    }
-    sent += 1;
-  }
-  return { sent };
+export function sendToPoundSad(jobId) {
+  return request(MSG.POUNDSAD_SEND_JOB, { jobId });
 }
 
 /**
@@ -253,6 +241,17 @@ export function watchJobs(callback) {
     watching = false;
     chrome.storage.onChanged.removeListener(onChanged);
   };
+}
+
+/**
+ * Reads one job as the service worker last stored it.
+ * @param {string} jobId
+ * @returns {Promise<object | null>} the Job, or null when it is gone
+ */
+export async function getJob(jobId) {
+  const key = STORAGE.JOB_PREFIX + jobId;
+  const { [key]: job } = await chrome.storage.session.get(key);
+  return job ?? null;
 }
 
 function isJobKey(key) {

@@ -30,6 +30,7 @@ esattamente una risposta.
 | `tools.update` | host | `{}` | `{ version }` |
 | `poundsad.status` | host | `{}` | `PoundSadStatus` |
 | `poundsad.send` | host | `{ file, title? }` | `{ sound: { name } }` |
+| `poundsad.sendJob` | service worker | `{ jobId }` | `{ sent }` |
 
 `host.hello` lo invia solo il service worker. `cookies` non arriva mai dalla UI: lo aggiunge il
 service worker, solo per URL Instagram e solo se il permesso opzionale è stato concesso.
@@ -124,7 +125,8 @@ aggiornabile con `tools.update`.
 Un elenco vuoto o assente significa «tutto il video».
 
 - `start` ed `end` sono numeri finiti (interi o decimali, mai booleani), arrotondati dall'host al
-  millesimo: `0 ≤ start < end ≤ 86400` ed `end - start ≥ 0.5`.
+  millesimo: `0 ≤ start < end ≤ 86400` ed `end - start ≥ 0.5`, controllati dopo l'arrotondamento
+  (un `start` di `-0.0004` diventa `0` ed è valido).
 - Gli spezzoni non si sovrappongono (possono toccarsi: `end` di uno uguale a `start` del
   successivo). L'host li ordina per `start`; l'ordine della richiesta non conta.
 - L'host non conosce la durata: è la UI a impedire uno spezzone oltre `MediaInfo.duration` quando
@@ -141,7 +143,9 @@ Un elenco vuoto o assente significa «tutto il video».
   (`1h02m03s`) da un'ora in su, con i secondi troncati. Esempio:
   `Me at the zoo [jNQXAC9IVRw] 640x360 [clip 00m01s-00m05s].mp4`. Se due spezzoni danno lo stesso
   nome vale la regola di sempre: `… (1).mp4`.
-- Con un post Instagram a più contenuti (`items > 1`) la UI non offre gli spezzoni.
+- Con un post Instagram a più contenuti (`items > 1`) la UI non offre gli spezzoni. L'host non
+  conosce il numero dei contenuti prima di scaricare e non li rifiuta: se arrivano, ogni video del
+  post viene tagliato e l'avanzamento è solo indicativo.
 
 La UI tiene la bozza degli spezzoni di ogni pagina in `storage.session` (vedi
 [Storage](#storage-dellestensione)): il popup si chiude quando l'utente torna sul video per
@@ -212,14 +216,35 @@ l'audio).
 | `progress` | da 0 a 1; `null` significa indeterminato |
 | `speed`, `eta` | byte al secondo e secondi, oppure `null` |
 | `file` | nome del file finale (solo il nome, mai il percorso) quando `done`; con più file è il primo |
-| `files` | tutti i file finali, solo i nomi, nell'ordine in cui sono usciti (post a più contenuti, spezzoni); `[]` finché i file non sono pubblicati, cioè fino a `done` oppure, con l'invio a PoundSad, fino alla fase `send` |
-| `poundsad` | `null` se l'invio non è stato chiesto; altrimenti l'esito: `{ "ok": true, "count": 2 }` oppure `{ "ok": false, "error": { code, message } }` |
+| `files` | tutti i file finali, solo i nomi, nell'ordine in cui sono usciti (post a più contenuti, spezzoni); `[]` finché i file non sono pubblicati. Arrivano con l'evento che porta `progress: 1`, prima di `done` o della fase `send` |
+| `poundsad` | `null` se l'invio non è stato chiesto; altrimenti `PoundSadOutcome` |
+
+### PoundSadOutcome
+
+`count` è sempre il numero di file del job già arrivati a PoundSad, nell'ordine di `files`.
+
+| Forma | Significato |
+|---|---|
+| `{ "ok": null, "count": 1 }` | invio in corso |
+| `{ "ok": true, "count": 2 }` | tutti i file inviati |
+| `{ "ok": false, "count": 1, "error": { code, message } }` | invio fermato al primo errore |
+| `{ "ok": false, "count": 1, "canceled": true }` | invio annullato dall'utente |
+
+Lo scrivono l'host (invio automatico) e il service worker (invio manuale con `poundsad.sendJob`, e
+quando l'host si chiude a metà invio). Un nuovo tentativo dopo `ok: false` riparte da
+`files[count]`, così i file già arrivati non vengono duplicati; dopo `ok: true` reinvia tutto.
 | `error` | `{ code, message }` quando `error` |
 | `createdAt`, `updatedAt` | millisecondi epoch |
 
 Con `poundsad: true` il job, dopo aver pubblicato i file, resta `running` con `stage: "send"` e
 `detail: "poundsad"` mentre li invia, e solo dopo diventa `done`. Un invio fallito non fa fallire
 il job: i file sono comunque nella cartella di destinazione e l'esito sta in `poundsad`.
+
+Una volta pubblicati i file, il job non può più diventare `canceled`: i file esistono. `job.cancel`
+durante la fase `send` interrompe subito l'attesa del file in corso (PoundSad può comunque
+completare quella copia), non invia i successivi e il job diventa `done` con
+`poundsad: { ok: false, count, canceled: true }`. Tra la pubblicazione e la fase `send`, o senza
+invio, un annullamento arrivato tardi lascia il job `done`.
 
 Il service worker salva ogni job in `chrome.storage.session` con chiave `job:<id>`; le pagine UI
 leggono da lì e ascoltano `chrome.storage.onChanged`.
@@ -242,8 +267,18 @@ il socket.
   il nome del file senza estensione. `source` è sempre `"Nagare"`; `show` è `false`.
 - **PoundSad chiuso**: Nagare non lo avvia. Il file resta dov'è e l'errore è `POUNDSAD_CLOSED`.
 - **Messaggi di PoundSad**: un rifiuto di PoundSad diventa `POUNDSAD_REFUSED` con il `message` di
-  PoundSad così com'è (è già in italiano). Un errore di comunicazione diventa `POUNDSAD_REFUSED`
-  con una frase di Nagare; l'attesa oltre i 300 secondi del client diventa `TIMEOUT`.
+  PoundSad (è già in italiano), in cui ogni percorso assoluto è ridotto al solo nome del file. Un
+  errore di comunicazione o una risposta malformata diventa `POUNDSAD_REFUSED` con una frase di
+  Nagare; l'attesa oltre i 300 secondi del client diventa `TIMEOUT`. Nessun errore dell'invio fa
+  fallire un job.
+- **Un invio alla volta**: l'host manda a PoundSad un file alla volta, anche fra job diversi, così
+  i 300 secondi misurano la copia e non la coda.
+- **Percorso consegnato**: la cartella di destinazione non è fidata, quindi a PoundSad non va il
+  percorso in quella cartella. L'host crea un collegamento fisso (hard link, senza seguire link
+  simbolici) al file in una cartella privata `0700` della propria area di lavoro, verifica che sia
+  un file regolare e consegna quel percorso, con lo stesso nome; il collegamento viene tolto dopo
+  la risposta. Se il collegamento non è possibile (filesystem diversi) l'host ricontrolla con
+  `lstat` che il file sia regolare subito prima dell'invio e consegna il percorso originale.
 
 ### PoundSadStatus
 
@@ -265,8 +300,18 @@ PoundSad» sui job finiti) solo se `installed` è vero: chi non ha PoundSad non 
 `{ file, title? }`: `file` è un nome di file come `Job.file` (solo il nome) e deve esistere nella
 cartella di destinazione, con le stesse regole di `folder.open`; altrimenti `NOT_FOUND`. `title`
 (facoltativo, al massimo 300 caratteri) serve a comporre il nome del suono come sopra. Un file per
-richiesta: la UI invia i `files` di un job uno alla volta, in ordine. Risposta:
-`{ "sound": { "name": "Me at the zoo" } }`.
+richiesta. Risposta: `{ "sound": { "name": "Me at the zoo" } }`.
+
+### poundsad.sendJob (solo service worker)
+
+`{ jobId }`: l'invio manuale di un job finito. Lo esegue il service worker, non la pagina, così
+continua anche se il popup si chiude. Legge il job da `storage.session`, invia con
+`poundsad.send` un file alla volta da `files[count]` (vedi `PoundSadOutcome`) e aggiorna
+`poundsad` del job in `storage.session` a ogni passo, quindi la UI mostra l'esito anche se è stata
+chiusa e riaperta. `title` è il titolo del job; per una conversione (`kind: "convert"`) senza
+l'estensione del file d'origine. Risposta `{ sent }` (file inviati in questa richiesta), oppure
+l'errore del primo file non inviato. Se un invio dello stesso job è già in corso risponde
+`BAD_REQUEST`.
 
 ## Codici di errore
 
@@ -288,7 +333,7 @@ richiesta: la UI invia i `files` di un job uno alla volta, in ordine. Risposta:
 | `UPLOAD_INVALID` | host | blocco fuori sequenza, dimensione errata o caricamento interrotto |
 | `TOO_LARGE` | host | file oltre il limite |
 | `NO_SPACE` | host | spazio su disco insufficiente |
-| `NOT_FOUND` | host | job inesistente |
+| `NOT_FOUND` | SW · host | job inesistente, oppure file di `poundsad.send` non più nella cartella di destinazione |
 | `UNSUPPORTED` | host | operazione non disponibile, ad esempio aggiornare uno yt-dlp di sistema |
 | `POUNDSAD_CLOSED` | host | PoundSad non è aperto (o non ha il socket d'importazione) |
 | `POUNDSAD_REFUSED` | host | PoundSad ha rifiutato il file, oppure la comunicazione con PoundSad non è riuscita |
@@ -353,7 +398,7 @@ PoundSad» del popup e del convertitore: diventa `poundsad` nelle richieste.
 | `protocol` | Versione | Novità |
 |---|---|---|
 | 1 | 1.0.0 | prima versione |
-| 2 | 1.1.0 | `sections`, `poundsad`, `Job.files`, `Job.poundsad`, `poundsad.status`, `poundsad.send` |
+| 2 | 1.1.0 | `sections`, `poundsad`, `Job.files`, `Job.poundsad`, `poundsad.status`, `poundsad.send`, `poundsad.sendJob` |
 
 Un host 1.0.0 ignorerebbe `sections` e scaricherebbe il video intero: per questo il numero è
 cambiato, e un'estensione 1.1.0 con un host 1.0.0 mostra `HOST_OUTDATED`.

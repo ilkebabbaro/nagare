@@ -23,6 +23,7 @@ export const MSG = Object.freeze({
   TOOLS_UPDATE: 'tools.update',
   POUNDSAD_STATUS: 'poundsad.status',
   POUNDSAD_SEND: 'poundsad.send',
+  POUNDSAD_SEND_JOB: 'poundsad.sendJob',
 });
 
 export const SITE = Object.freeze({ YOUTUBE: 'youtube', INSTAGRAM: 'instagram' });

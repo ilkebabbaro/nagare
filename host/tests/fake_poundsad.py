@@ -5,7 +5,7 @@ server, without Qt: hello is answered at once by the connection's thread, while 
 single worker thread and are answered when their copy is in place (so responses may come out of
 order). The messages are Italian, like a PoundSad with an Italian interface. Failures can be
 switched on to exercise the client: a refusal, a slow copy, a dropped connection, a reply that is
-not JSON, a slow hello.
+not JSON, a success whose "sound" is not an object, a slow hello.
 
 As a process, for manual end-to-end checks (SIGINT or SIGTERM stops it):
 
@@ -44,7 +44,7 @@ OPS = ("hello", "import")
 EXTENSIONS = frozenset({".3gp", ".aac", ".aif", ".aiff", ".avi", ".flac", ".m4a", ".m4v", ".mka", ".mkv",
                         ".mov", ".mp3", ".mp4", ".mpeg", ".mpg", ".oga", ".ogg", ".ogv", ".opus", ".wav",
                         ".weba", ".webm", ".wma", ".wmv"})
-FAILURES = (None, "refuse", "close", "garbage")
+FAILURES = (None, "refuse", "close", "garbage", "malformed")
 
 
 class RequestError(Exception):
@@ -95,10 +95,14 @@ class FakePoundSad:
         self.refusal = ("io_error", "Impossibile salvare il file: errore simulato")
         self.fail_from = 0                    # the first imports that still succeed
         self.import_delay = 0.0               # seconds before an import is answered
+        self.delay_from = 0                   # the first imports answered without the delay
         self.hello_delay = 0.0
         # What happened, for the tests' assertions.
         self.requests: list[dict] = []
         self.sounds: list[dict] = []
+        self.received: list[dict] = []        # each import's path as found when it arrived
+        self.arrivals = threading.Semaphore(0)  # released once per import that arrives
+        self.most_pending = 0                 # the most imports ever waiting at once
         self.connections = 0
         self._imports = itertools.count()
         self._listener: socket.socket | None = None
@@ -263,6 +267,10 @@ class FakePoundSad:
             if self._pending >= MAX_PENDING:
                 raise RequestError("busy", "Troppi file in attesa: riprova tra poco")
             self._pending += 1
+            self.most_pending = max(self.most_pending, self._pending)
+        self.received.append({"path": path, "symlink": os.path.islink(path),
+                              "regular": os.path.isfile(path) and not os.path.islink(path)})
+        self.arrivals.release()
         self._pool.submit(self._work, conn, rid, os.path.normpath(path), name, mode, next(self._imports))
 
     def _work(self, conn: _Conn, rid, path: str, name: str | None, mode: str, index: int) -> None:
@@ -273,13 +281,17 @@ class FakePoundSad:
                 self._pending -= 1
 
     def _answer(self, conn: _Conn, rid, path: str, name: str | None, mode: str, index: int) -> None:
-        time.sleep(self.import_delay)
+        if index >= self.delay_from:
+            self._stop.wait(self.import_delay)  # cut short by stop()
         failure = self.failure if index >= self.fail_from else None
         if failure == "close":
             conn.drop()
             return
         if failure == "garbage":
             conn.send_raw(b"<html>not json</html>\n")
+            return
+        if failure == "malformed":
+            conn.send({"v": PROTOCOL_VERSION, "ok": True, "op": "import", "id": rid, "sound": "x"})
             return
         try:
             if failure == "refuse":
@@ -400,6 +412,8 @@ def main(argv: list[str] | None = None) -> int:
         stop.wait()
     for sound in server.sounds:
         print(f"added: {sound['name']} -> {sound['path']}", flush=True)
+    for received in server.received:
+        print(f"received: {json.dumps(received, ensure_ascii=False)}", flush=True)
     return 0
 
 

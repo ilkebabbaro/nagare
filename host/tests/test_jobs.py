@@ -258,6 +258,42 @@ class CancelTest(JobsTestCase):
         self.manager.submit(job, lambda job: self.fail("must not run"), pool="convert")
         self.assertEqual(self.events.statuses(job), ["running", "canceled"])
 
+    def test_cancel_hooks(self):
+        job = self.manager.create("download", "x")
+        calls = []
+        inside = threading.Event()
+        release = threading.Event()
+
+        def work(job):
+            job.on_cancel(lambda: 1 / 0)  # a failing hook does not stop the others
+            remove = job.on_cancel(lambda: calls.append("removed"))
+            job.on_cancel(lambda: calls.append(("hook", job.cancelled, threading.current_thread())))
+            remove()
+            remove()  # harmless twice
+            inside.set()
+            release.wait(5)
+            job.on_cancel(lambda: calls.append("late"))  # canceled already: runs at once, here
+            job.update(stage="send")  # a canceled job may still report, then end done
+
+        self.manager.submit(job, work, pool="download")
+        self.assertTrue(inside.wait(5))
+        with self.assertLogs("nagare_host.jobs", "ERROR"):
+            self.manager.cancel(job.id)
+        self.manager.cancel(job.id)  # hooks run once
+        self.assertEqual(calls, [("hook", True, threading.current_thread())])
+        release.set()
+        final = self.events.wait_final(job)
+        self.assertEqual(calls[1:], ["late"])
+        self.assertEqual((final["status"], final["stage"]), ("done", "send"))
+
+    def test_cancel_hooks_of_a_finished_job_never_run(self):
+        job = self.manager.create("download", "x")
+        calls = []
+        self.manager.submit(job, lambda job: job.on_cancel(lambda: calls.append(1)) and None, pool="download")
+        self.events.wait_final(job)
+        self.manager.cancel(job.id)
+        self.assertEqual(calls, [])
+
     def test_unknown_job(self):
         for call in (self.manager.get, self.manager.cancel):
             with self.assertRaises(HostError) as caught:

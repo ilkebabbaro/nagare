@@ -11,7 +11,7 @@ from .context import Context
 from .cookies import Cookie, cookie_file, parse_cookies
 from .errors import DOWNLOAD_FAILED, PROBE_FAILED, UNSUPPORTED, UNSUPPORTED_URL, HostError
 from .jobs import Job
-from .publish import publish
+from .publish import publish, send_to_poundsad
 from .tools import is_private, read_version
 from .validation import MediaUrl, Section, get_bool, get_enum, get_int, get_sections, get_str, validate_media_url
 
@@ -113,9 +113,9 @@ def _download(ctx: Context, job: Job, request: _Request) -> None:
     published = [publish(job_dir / name, ctx.config.output_dir, final) for name, final in names]
     job.data["path"] = str(published[0])  # a multi-item post shows its first file
     job.update(progress=1.0, file=published[0].name, files=[path.name for path in published])
+    # From here the job ends done, even if canceled: its files exist.
     if request.poundsad:
-        from .poundsad import deliver  # here: a broken PoundSad module breaks only the hand-off
-        deliver(ctx, job, published, request.title)
+        send_to_poundsad(ctx, job, published, request.title)
 
 
 def _single_media(payload: dict) -> MediaUrl:

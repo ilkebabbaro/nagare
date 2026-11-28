@@ -1,4 +1,4 @@
-"""Moving a finished file from the private work folder into the output folder.
+"""Moving a finished file from the private work folder into the output folder, and handing it on.
 
 Other apps may write the output folder (Flatpak browsers with xdg-download), so nothing here
 follows a link planted there or replaces a file that is already there.
@@ -6,12 +6,17 @@ follows a link planted there or replaces a file that is already there.
 
 import errno
 import itertools
+import logging
 import os
 import shutil
 from pathlib import Path
 from typing import BinaryIO
 
-from .errors import NO_SPACE, HostError
+from .context import Context
+from .errors import NO_SPACE, POUNDSAD_REFUSED, POUNDSAD_UNEXPECTED_MESSAGE, HostError
+from .jobs import Job
+
+log = logging.getLogger(__name__)
 
 
 def publish(source: Path, directory: Path, name: str) -> Path:
@@ -50,3 +55,16 @@ def _move(source: Path, final: Path, claim: BinaryIO) -> None:
                 raise HostError(NO_SPACE, "Spazio su disco esaurito.") from copy_error
             raise
         source.unlink()
+
+
+def send_to_poundsad(ctx: Context, job: Job, paths: list[Path], title: str | None) -> None:
+    """Hands a job's published files to PoundSad: nothing that goes wrong there fails the job."""
+    try:
+        from .poundsad import deliver  # here: a broken PoundSad module breaks only the hand-off
+        deliver(ctx, job, paths, title)
+    except Exception as error:  # deliver itself never raises: an import error, or a bug
+        log.error("cannot send job %s to PoundSad", job.id, exc_info=error)
+        sent = (job.snapshot()["poundsad"] or {}).get("count") or 0
+        job.update(stage="send", detail="poundsad", poundsad={
+            "ok": False, "count": sent,
+            "error": {"code": POUNDSAD_REFUSED, "message": POUNDSAD_UNEXPECTED_MESSAGE}})

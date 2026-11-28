@@ -1,5 +1,6 @@
 """Jobs: downloads and conversions, their state and events, the worker pools that run them."""
 
+import functools
 import logging
 import secrets
 import subprocess
@@ -44,6 +45,7 @@ class Job:
         self._started = False  # taken by a pool worker
         self._processes: set[subprocess.Popen] = set()
         self._cleanups: list[Callable[[], None]] | None = []  # None once they have run
+        self._cancel_hooks: list[Callable[[], None]] = []
 
     def update(self, **changes) -> None:
         unknown = changes.keys() - _FIELDS
@@ -85,12 +87,30 @@ class Job:
         with self._lock:
             self._processes.discard(proc)
 
+    def on_cancel(self, fn: Callable[[], None]) -> Callable[[], None]:
+        """Runs fn once when the job is canceled, or right away if it already is; returns its remover.
+
+        For work that terminating processes cannot reach, such as a blocking socket read. fn runs in
+        the canceling thread, outside the job's lock, after cancelled has become true.
+        """
+        with self._lock:
+            if not self._cancelled:
+                self._cancel_hooks.append(fn)
+                return functools.partial(self._remove_cancel_hook, fn)
+        _call_each([fn], "cancel hook")
+        return _nothing
+
     def add_cleanup(self, fn: Callable[[], None]) -> None:
         with self._lock:
             if self._cleanups is not None:
                 self._cleanups.append(fn)
                 return
         _run_cleanups([fn])  # the job has already ended: clean up right away
+
+    def _remove_cancel_hook(self, fn: Callable[[], None]) -> None:
+        with self._lock:
+            if fn in self._cancel_hooks:
+                self._cancel_hooks.remove(fn)
 
     # The methods below belong to JobManager.
 
@@ -120,12 +140,16 @@ class Job:
             return True
 
     def _request_cancel(self) -> tuple[bool, list[subprocess.Popen]]:
-        """Flags the job; returns whether it must end now (no worker runs it) and the processes to stop."""
+        """Flags the job and runs its cancel hooks; returns whether it must end now (no worker runs
+        it) and the processes to stop."""
         with self._lock:
             if self._state["status"] in FINAL_STATUSES:
                 return False, []
             self._cancelled = True
-            return not self._started, list(self._processes)
+            hooks, self._cancel_hooks = self._cancel_hooks, []
+            finish_now, processes = not self._started, list(self._processes)
+        _call_each(hooks, "cancel hook")
+        return finish_now, processes
 
     def _finish(self, status: str, error: HostError | None = None) -> None:
         """Ends the job exactly once: final state, then the cleanups, then the final event."""
@@ -213,7 +237,7 @@ class JobManager:
             self._closed = True
             jobs = list(self._jobs.values())
         for job in jobs:
-            finish_now, _ = job._request_cancel()
+            finish_now, _ = job._request_cancel()  # the processes go with terminate_all below
             if finish_now:
                 job._finish(CANCELED)
         # One deadline for all children, in-flight requests such as a probe included.
@@ -243,11 +267,19 @@ def _failure(job: Job, error: Exception) -> tuple[str, HostError | None]:
 
 
 def _run_cleanups(cleanups: list[Callable[[], None]]) -> None:
-    for fn in reversed(cleanups):
+    _call_each(list(reversed(cleanups)), "job cleanup")
+
+
+def _call_each(fns: list[Callable[[], None]], what: str) -> None:
+    for fn in fns:
         try:
             fn()
         except Exception:
-            log.exception("job cleanup failed")
+            log.exception("%s failed", what)
+
+
+def _nothing() -> None:
+    pass
 
 
 def _now_ms() -> int:

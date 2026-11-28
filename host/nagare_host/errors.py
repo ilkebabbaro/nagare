@@ -21,6 +21,8 @@ INTERNAL = "INTERNAL"
 
 # Shown for bugs and other unexpected failures; the details go to the log only.
 INTERNAL_MESSAGE = "Si è verificato un errore imprevisto."
+# The same for a send to PoundSad, which never fails its job.
+POUNDSAD_UNEXPECTED_MESSAGE = "Invio a PoundSad non riuscito per un errore imprevisto."
 
 
 class HostError(Exception):

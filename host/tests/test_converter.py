@@ -191,6 +191,15 @@ class ConversionTest(ConverterTestCase):
         self.assertEqual((final["status"], final["stage"], final["poundsad"]),
                          ("done", "send", {"ok": True, "count": 1}))
 
+    def test_a_broken_poundsad_module_breaks_only_the_hand_off(self):
+        with mock.patch.dict(sys.modules, {"nagare_host.poundsad": None}), self.assertLogs("nagare_host.publish"):
+            job_id = self.upload((self.inputs / "clip.mkv").read_bytes(), name="clip.mkv", target="mp3",
+                                 poundsad=True)
+            converter.handle_commit(self.ctx, {"jobId": job_id})
+            final = self.events.final(job_id)
+        self.assertEqual((final["status"], final["error"], final["file"]), ("done", None, "clip.mp3"))
+        self.assertEqual((final["poundsad"]["ok"], final["poundsad"]["error"]["code"]), (False, "POUNDSAD_REFUSED"))
+
     def test_stray_requests_after_the_commit_leave_the_conversion_alone(self):
         data = (self.inputs / "clip.mkv").read_bytes()
         job_id = self.upload(data, name="clip.mkv", target="mkv")

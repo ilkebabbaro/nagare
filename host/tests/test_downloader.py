@@ -287,16 +287,45 @@ class DownloadTest(DownloaderTestCase):
         deliver.assert_not_called()
 
     def test_poundsad_cancel_while_sending(self):
+        # Once published, the files exist: a cancel stops the send, the job is done all the same.
         self.scenario(create=["Me [x].mp4"], stdout=[file_line("Me [x].mp4")])
 
         def deliver(ctx, job, paths, title):
+            job.update(stage="send", detail="poundsad", poundsad={"ok": None, "count": 0})
             ctx.jobs.cancel(job.id)
-            job.raise_if_cancelled()
+            job.update(poundsad={"ok": False, "count": 0, "canceled": True})
 
         with fake_poundsad(deliver):
             final = self.events.final(self.download(poundsad=True))
-        self.assertEqual(final["status"], "canceled")
+        self.assertEqual((final["status"], final["files"], final["poundsad"]),
+                         ("done", ["Me [x].mp4"], {"ok": False, "count": 0, "canceled": True}))
         self.assertEqual([path.name for path in (self.root / "out").iterdir()], ["Me [x].mp4"])  # it stays
+        self.assertEqual(list((self.root / "work").iterdir()), [])
+
+    def test_a_late_cancel_after_publishing_leaves_the_job_done(self):
+        self.scenario(create=["Me [x].mp4"], stdout=[file_line("Me [x].mp4")])
+        real = downloader.publish
+
+        def publish_then_cancel(source, directory, name):
+            final = real(source, directory, name)
+            self.ctx.jobs.cancel(source.parent.name)  # yt-dlp's folder is named after the job
+            return final
+
+        for poundsad in (False, True):
+            with self.subTest(poundsad=poundsad), mock.patch.object(downloader, "publish", publish_then_cancel):
+                final = self.events.final(self.download(poundsad=poundsad))
+                self.assertEqual((final["status"], final["error"]), ("done", None))
+                if poundsad:  # the real hand-off sees the cancel and sends nothing
+                    self.assertEqual(final["poundsad"], {"ok": False, "count": 0, "canceled": True})
+        self.assertEqual(list((self.root / "work").iterdir()), [])
+
+    def test_a_broken_poundsad_module_breaks_only_the_hand_off(self):
+        self.scenario(create=["Me [x].mp4"], stdout=[file_line("Me [x].mp4")])
+        with mock.patch.dict(sys.modules, {"nagare_host.poundsad": None}), self.assertLogs("nagare_host.publish"):
+            final = self.events.final(self.download(poundsad=True))
+        self.assertEqual((final["status"], final["error"], final["file"]), ("done", None, "Me [x].mp4"))
+        self.assertEqual(final["poundsad"], {"ok": False, "count": 0, "error": {
+            "code": "POUNDSAD_REFUSED", "message": "Invio a PoundSad non riuscito per un errore imprevisto."}})
 
     def test_poundsad_closed(self):
         # The real hand-off, with no PoundSad listening: the job is done, the outcome says why not sent.

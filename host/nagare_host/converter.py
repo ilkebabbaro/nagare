@@ -13,7 +13,7 @@ from .context import Context
 from .errors import CONVERT_FAILED, NO_SPACE, TOO_LARGE, UPLOAD_INVALID, HostError
 from .jobs import Job
 from .progress import FfmpegProgress, float_or_none
-from .publish import publish
+from .publish import publish, send_to_poundsad
 from .uploads import Upload, base64_length
 from .validation import get_bool, get_enum, get_int, get_str, safe_filename
 
@@ -162,9 +162,9 @@ def _convert(ctx: Context, job: Job) -> None:
     final = publish(partial, ctx.config.output_dir, f"{stem}.{target}")
     job.data["path"] = str(final)
     job.update(progress=1.0, file=final.name, files=[final.name])
+    # From here the job ends done, even if canceled: its file exists.
     if job.data["poundsad"]:
-        from .poundsad import deliver  # here: a broken PoundSad module breaks only the hand-off
-        deliver(ctx, job, [final], stem)
+        send_to_poundsad(ctx, job, [final], stem)
 
 
 def _output_limit(config: Config) -> int:

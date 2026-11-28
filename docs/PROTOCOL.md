@@ -74,7 +74,9 @@ pacchetto.
 L'installer copia l'estensione in una cartella fissa, `$XDG_DATA_HOME/nagare/extension`
 (predefinito `~/.local/share/nagare/extension`), accanto al componente locale: l'utente la carica
 da lì una sola volta. Ogni installazione successiva sostituisce insieme componente locale ed
-estensione, quindi la versione dei file dell'estensione su disco è sempre quella di `hello`.
+estensione, quindi la versione dei file dell'estensione su disco è quella di `hello`. Unica
+eccezione: un pacchetto Firefox installato sopra una copia Chromium lascia la copia Chromium com'è
+(Firefox usa il proprio `.xpi`).
 
 `extension.reload` (solo service worker) chiama `chrome.runtime.reload()` dopo aver risposto. Lo
 rifiuta con `BAD_REQUEST` se `update.reloadable` non è vero, e con `BUSY` se ci sono job

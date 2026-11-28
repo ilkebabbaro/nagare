@@ -101,6 +101,21 @@ vuol dire estrarre il nuovo pacchetto, eseguire l'installer e premere «Ricarica
 «Aggiornamento dell'estensione» in PROTOCOL.md); per i browser Flatpak il permesso di sola lettura
 riguarda quella cartella.
 
+- **Aggiornata sul posto**: un browser Flatpak monta la cartella all'avvio e resta legato a
+  quella, non al percorso. Se l'installer la sostituisse con un rinomino, il browser aperto
+  vedrebbe una cartella cancellata e «Ricarica» non caricherebbe nulla. Per questo la cartella
+  resta la stessa: la nuova versione viene preparata accanto (`.install.XXXXXX`, stesso
+  filesystem), poi ogni file sostituisce il vecchio con un rinomino atomico e alla fine si tolgono
+  i file che la nuova versione non ha più. Un `flock` su `.lock` tiene separati due installer; un
+  lavoro interrotto lo completa l'esecuzione successiva.
+- **Permessi Flatpak della 1.1**: il vecchio permesso su `<progetto>/extension` viene tolto solo
+  se è sicuramente di Nagare (la cartella di questa copia, oppure un `manifest.json` con l'ID di
+  Nagare) e solo dopo che quello nuovo esiste; per una cartella che non esiste più l'installer
+  stampa il comando da eseguire. Gli altri permessi non vengono mai toccati.
+- **Firefox**: un pacchetto Firefox non sostituisce una copia Chromium già presente nella
+  cartella (riconosciuta dalla `key`), perché romperebbe Opera, Chrome, Edge o Brave che la
+  caricano da lì. Firefox usa comunque il proprio `.xpi`.
+
 ## Modello di sicurezza
 
 - **Permessi minimi**: `nativeMessaging`, `storage`, `activeTab`, `scripting`. `scripting` serve

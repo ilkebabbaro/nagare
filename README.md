@@ -81,7 +81,7 @@ moduli) e in [docs/PROTOCOL.md](docs/PROTOCOL.md) (messaggi, errori e limiti).
 
 ## Stato del progetto
 
-Versione **1.1.0**. Il componente locale ha una suite di test automatici
+Versione **1.2.0**. Il componente locale ha una suite di test automatici
 (`python3 -m unittest discover -s host/tests -t host`).
 
 | Browser | Nativo | Flatpak | Provato su un sistema reale |
@@ -109,10 +109,12 @@ bash install/install.sh
 ```
 
 Poi apri la pagina delle estensioni del browser, attiva la **modalità sviluppatore** e carica la
-cartella `extension` come estensione decompressa (vedi [Caricare l'estensione](#caricare-lestensione)).
-Apri un video di YouTube e fai clic sull'icona di Nagare.
+cartella `~/.local/share/nagare/extension` come estensione decompressa (vedi
+[Caricare l'estensione](#caricare-lestensione)). Apri un video di YouTube e fai clic sull'icona di
+Nagare.
 
-La cartella clonata va tenuta dov'è: il browser carica l'estensione da lì.
+L'installer copia l'estensione in quella cartella e il browser la carica da lì: la cartella clonata
+serve solo per aggiornare e la puoi spostare quando vuoi.
 
 ## Requisiti
 
@@ -138,9 +140,11 @@ Dalla cartella del progetto (o da un [pacchetto](#pacchetti-per-la-distribuzione
 bash install/install.sh
 ```
 
-Lo script controlla i requisiti, installa il componente locale e lo collega ai browser che trova.
-Scrive tutto nella tua home, non usa mai `sudo` e mostra ogni comando che modifica il sistema.
-Rieseguirlo aggiorna l'installazione e mantiene i browser configurati in precedenza.
+Lo script controlla i requisiti, installa il componente locale, copia l'estensione nella cartella da
+cui la carica il browser e collega il tutto ai browser che trova. Scrive tutto nella tua home, non
+usa mai `sudo` e mostra ogni comando che modifica il sistema. Rieseguirlo aggiorna insieme
+componente locale ed estensione e mantiene i browser configurati in precedenza. Alla fine dice da
+dove caricare l'estensione.
 
 | Opzione | Effetto |
 |---|---|
@@ -156,6 +160,7 @@ Cosa installa:
 | Cosa | Dove |
 |---|---|
 | Componente locale | `~/.local/share/nagare/host` |
+| Estensione, caricata da lì dal browser | `~/.local/share/nagare/extension` |
 | yt-dlp e deno scaricati dall'installer | `~/.local/share/nagare/bin` |
 | Configurazione | `~/.config/nagare/host.json` |
 | Manifest `com.nagare.host.json` | nella cartella `NativeMessagingHosts` (Firefox: `native-messaging-hosts`) di ogni browser scelto; l'elenco completo è in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#browser-supportati-e-distribuzione) |
@@ -167,33 +172,41 @@ manifest autorizza solo l'ID di Nagare, quindi non apre nulla ad altre estension
 
 ## Caricare l'estensione
 
+Il browser carica l'estensione da `~/.local/share/nagare/extension` (con `XDG_DATA_HOME`
+impostata, da `$XDG_DATA_HOME/nagare/extension`), la copia fatta dall'installer: si carica una volta
+sola e ogni aggiornamento la sostituisce. È una cartella nascosta: nella finestra di scelta premi
+Ctrl+H oppure scrivi il percorso.
+
 **Opera, Chrome, Edge, Brave.** Apri la pagina delle estensioni (`opera://extensions`,
 `chrome://extensions`, `edge://extensions` o `brave://extensions`), attiva la **modalità
-sviluppatore** e carica la cartella `extension` come estensione decompressa (in Chrome e Brave il
-pulsante si chiama «Carica estensione non pacchettizzata»). Fuori dagli store, Chrome, Edge e Brave
-bloccano i `.crx` non firmati da Google: la cartella decompressa è il modo previsto, e l'ID resta
-quello fisso.
+sviluppatore** e carica `~/.local/share/nagare/extension` come estensione decompressa (in Chrome e
+Brave il pulsante si chiama «Carica estensione non pacchettizzata»). Fuori dagli store, Chrome, Edge
+e Brave bloccano i `.crx` non firmati da Google: la cartella decompressa è il modo previsto, e l'ID
+resta quello fisso.
 
 **Firefox.** Serve la variante per Firefox, che si trova nel pacchetto di Firefox (vedi
-[Pacchetti per la distribuzione](#pacchetti-per-la-distribuzione)).
+[Pacchetti per la distribuzione](#pacchetti-per-la-distribuzione)): esegui l'installer di quel
+pacchetto.
 
 - **Prova temporanea**: apri `about:debugging#/runtime/this-firefox`, scegli **Carica componente
-  aggiuntivo temporaneo…** e seleziona `extension/manifest.json` del pacchetto. Firefox la rimuove
-  alla chiusura.
+  aggiuntivo temporaneo…** e seleziona `~/.local/share/nagare/extension/manifest.json`. Firefox la
+  rimuove alla chiusura.
 - **Installazione permanente**: Firefox stabile accetta solo componenti aggiuntivi firmati. Firma
   l'`.xpi` del pacchetto su [addons.mozilla.org](https://addons.mozilla.org/developers/) scegliendo
   la distribuzione «non in elenco» (la firma è automatica), poi apri il file firmato con Firefox.
 
-**Browser Flatpak.** La sandbox di solito non vede la cartella del progetto. Per ogni browser
-Flatpak l'installer chiede di consentire la sola lettura della cartella dell'estensione, con
+**Browser Flatpak.** La sandbox di solito non vede la cartella dell'estensione. Per ogni browser
+Flatpak l'installer chiede di consentirne la sola lettura, con
 
 ```sh
-flatpak override --user --filesystem=<progetto>/extension:ro <app>
+flatpak override --user --filesystem=$HOME/.local/share/nagare/extension:ro <app>
 ```
 
-Il permesso vale dal successivo avvio del browser. Non servono altri permessi: nella sandbox gira
-solo `relay.py`, con il Python del runtime Flatpak (vedi [Come funziona](#come-funziona)). Opera
-Flatpak è un pacchetto della comunità su Flathub, non ufficiale.
+Il permesso vale dal successivo avvio del browser. Le versioni precedenti alla 1.2.0 davano invece
+il permesso su `<progetto>/extension`: l'installer lo toglie, e tocca solo quello concesso da
+Nagare. Non servono altri permessi: nella sandbox gira solo `relay.py`, con il Python del runtime
+Flatpak (vedi [Come funziona](#come-funziona)). Opera Flatpak è un pacchetto della comunità su
+Flathub, non ufficiale.
 
 ## Uso
 
@@ -254,8 +267,18 @@ L'installer aggiorna solo la parte `tools` e lascia il resto com'è.
 
 **deno** scaricato dall'installer: `~/.local/share/nagare/bin/deno upgrade`.
 
-**Nagare.** Aggiorna la cartella del progetto (`git pull`, o estrai il nuovo pacchetto), riesegui
-`bash install/install.sh` e ricarica l'estensione dalla pagina delle estensioni del browser.
+**Nagare.** Aggiorna la cartella del progetto con `git pull` (oppure estrai il nuovo pacchetto),
+riesegui `bash install/install.sh` e premi **Ricarica** nel popup di Nagare: l'installer ha già
+sostituito i file in `~/.local/share/nagare/extension`, e il pulsante fa ripartire l'estensione da lì.
+Il popup lo propone da solo quando il componente locale è più nuovo dell'estensione, e lo tiene
+disattivato finché ci sono download o conversioni in corso.
+
+- **Dalla 1.1 alla 1.2**, una volta sola: prima l'estensione si caricava dalla cartella del
+  progetto o del pacchetto. Rimuovi Nagare dalla pagina delle estensioni e carica
+  `~/.local/share/nagare/extension` (l'installer lo ricorda alla fine). Con un browser Flatpak
+  chiudilo e riaprilo prima, perché il nuovo permesso di lettura vale dal successivo avvio.
+- **Firefox con l'`.xpi` firmato**: «Ricarica» non basta, perché Firefox non lo legge dalla
+  cartella. Firma e installa l'`.xpi` del nuovo pacchetto; il popup lo ricorda.
 
 ## Disinstallazione
 
@@ -263,9 +286,12 @@ L'installer aggiorna solo la parte `tools` e lascia il resto com'è.
 bash install/uninstall.sh
 ```
 
-Rimuove Nagare da **tutti** i browser: componente locale, manifest, relay, unità systemd, strumenti
-privati, configurazione, cache e i permessi Flatpak concessi dall'installer. I file scaricati e
-convertiti restano dove sono. Poi rimuovi l'estensione dalla pagina delle estensioni di ogni browser.
+Rimuove Nagare da **tutti** i browser: componente locale, estensione copiata in
+`~/.local/share/nagare/extension`, manifest, relay, unità systemd, strumenti privati,
+configurazione, cache e i permessi Flatpak concessi dall'installer, compreso quello sulla cartella
+del progetto delle versioni precedenti alla 1.2.0. I file scaricati e convertiti restano dove sono.
+Va bene lo script di qualunque copia di Nagare, anche di un pacchetto nuovo. Poi rimuovi
+l'estensione dalla pagina delle estensioni di ogni browser.
 
 ## Pacchetti per la distribuzione
 
@@ -285,9 +311,13 @@ stessa versione dà gli stessi byte (`SOURCE_DATE_EPOCH` imposta la data dei fil
 
 Chi riceve un archivio:
 
-1. lo estrae dove vuole tenerlo (il browser carica l'estensione da lì, quindi non va spostato dopo);
-2. dalla cartella estratta esegue `bash install/install.sh`, che configura il browser del pacchetto;
-3. carica l'estensione come descritto in [Caricare l'estensione](#caricare-lestensione).
+1. lo estrae dove vuole, per esempio nella home;
+2. dalla cartella estratta esegue `bash install/install.sh`, che configura il browser del pacchetto
+   e copia l'estensione in `~/.local/share/nagare/extension`;
+3. carica quella cartella come descritto in [Caricare l'estensione](#caricare-lestensione);
+4. può cancellare la cartella estratta: non serve più (con Firefox, dopo aver installato l'`.xpi`
+   firmato). Per aggiornare estrae il nuovo pacchetto, ne esegue l'installer e preme **Ricarica**
+   nel popup.
 
 ## Sicurezza e privacy
 
@@ -320,8 +350,7 @@ Chi riceve un archivio:
 - **«Componente locale non installato»**: esegui `bash install/install.sh` (con `--browser` se il
   browser non è stato rilevato) e riapri il popup.
 - **«Componente locale non autorizzato»**: l'ID dell'estensione caricata non è quello nel manifest.
-  Carica la cartella `extension` del progetto o del pacchetto senza modificarne il manifest e
-  riesegui l'installer.
+  Carica `~/.local/share/nagare/extension` senza modificarne il manifest e riesegui l'installer.
 - **«Componente locale da aggiornare»**: estensione e componente locale non sono allineati, di
   solito perché il progetto è stato aggiornato senza rieseguire l'installer. Esegui di nuovo
   `bash install/install.sh`.
@@ -353,8 +382,10 @@ docs/        architettura, protocollo e design: il contratto tra i moduli
 ```
 
 - Test del componente locale: `python3 -m unittest discover -s host/tests -t host` dalla radice.
-- Dopo una modifica all'estensione basta ricaricarla dalla pagina delle estensioni. Dopo una
-  modifica a `host/` riesegui `bash install/install.sh`, che ne installa una copia.
+- Dopo una modifica a `extension/` o a `host/` riesegui `bash install/install.sh`, che ne installa
+  una copia, poi ricarica l'estensione dalla pagina delle estensioni. Per provare l'estensione senza
+  reinstallare puoi anche caricare direttamente `extension/` del progetto (con un browser Flatpak
+  serve il permesso di lettura su quella cartella).
 - Per provare l'installer senza toccare la tua home: imposta `HOME` e le variabili `XDG_*` su una
   cartella temporanea e aggiungi `NAGARE_SKIP_SYSTEM=1`, che mostra i comandi `systemctl` e
   `flatpak` senza eseguirli.

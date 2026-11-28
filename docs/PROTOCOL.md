@@ -129,9 +129,13 @@ Un elenco vuoto o assente significa «tutto il video».
   successivo). L'host li ordina per `start`; l'ordine della richiesta non conta.
 - L'host non conosce la durata: è la UI a impedire uno spezzone oltre `MediaInfo.duration` quando
   la durata è nota.
-- Ogni spezzone diventa **un file a sé**. In modalità `video` i tagli sono precisi al fotogramma
-  (yt-dlp `--force-keyframes-at-cuts`, quindi il video viene ricodificato); in modalità `audio` il
-  taglio segue i pacchetti audio, già precisi a pochi millisecondi.
+- Ogni spezzone diventa **un file a sé**. I tagli sono precisi (yt-dlp `--force-keyframes-at-cuts`)
+  e per questo ricodificati, anche in modalità `audio`: l'audio webm/opus di YouTube copiato senza
+  ricodifica partirebbe dal blocco precedente, fino a qualche secondo prima del punto chiesto.
+  L'audio di uno spezzone passa quindi da una codifica intermedia a 256 kbit/s. Un video taglia al
+  fotogramma più vicino (con 15 fps lo scarto è al massimo un fotogramma, circa 0,07 s). Uno
+  spezzone `mkv` usa i codec predefiniti di ffmpeg per Matroska (H.264 + Vorbis), non quelli
+  originali.
 - Nome del file: quello del contenuto intero con l'intervallo prima dell'estensione,
   ` [clip <inizio>-<fine>]`. Ogni estremo è scritto `MMmSSs` (`01m23s`), oppure `HhMMmSSs`
   (`1h02m03s`) da un'ora in su, con i secondi troncati. Esempio:
@@ -208,7 +212,7 @@ l'audio).
 | `progress` | da 0 a 1; `null` significa indeterminato |
 | `speed`, `eta` | byte al secondo e secondi, oppure `null` |
 | `file` | nome del file finale (solo il nome, mai il percorso) quando `done`; con più file è il primo |
-| `files` | tutti i file finali, solo i nomi, nell'ordine in cui sono usciti (post a più contenuti, spezzoni); `[]` finché il job non è `done` |
+| `files` | tutti i file finali, solo i nomi, nell'ordine in cui sono usciti (post a più contenuti, spezzoni); `[]` finché i file non sono pubblicati, cioè fino a `done` oppure, con l'invio a PoundSad, fino alla fase `send` |
 | `poundsad` | `null` se l'invio non è stato chiesto; altrimenti l'esito: `{ "ok": true, "count": 2 }` oppure `{ "ok": false, "error": { code, message } }` |
 | `error` | `{ code, message }` quando `error` |
 | `createdAt`, `updatedAt` | millisecondi epoch |

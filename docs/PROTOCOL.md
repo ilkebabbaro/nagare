@@ -232,7 +232,10 @@ l'audio).
 
 Lo scrivono l'host (invio automatico) e il service worker (invio manuale con `poundsad.sendJob`, e
 quando l'host si chiude a metà invio). Un nuovo tentativo dopo `ok: false` riparte da
-`files[count]`, così i file già arrivati non vengono duplicati; dopo `ok: true` reinvia tutto.
+`files[count]`, così i file già arrivati non vengono duplicati; dopo `ok: true`, o con un `count`
+non valido o non minore del numero dei file, reinvia tutto. All'avvio e a ogni disconnessione il
+service worker chiude come `{ ok: false, count, error }` gli esiti rimasti `ok: null` (un invio
+interrotto da un service worker precedente), così nessun pulsante resta occupato per sempre.
 | `error` | `{ code, message }` quando `error` |
 | `createdAt`, `updatedAt` | millisecondi epoch |
 

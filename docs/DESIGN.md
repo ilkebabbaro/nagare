@@ -81,7 +81,11 @@ la soglia. L'implementazione di riferimento è `extension/shared/tokens.css`.
 - **Barra di progresso**: alta 2 px, binario `--sunken`, riempimento `--accent`; quando è
   indeterminata un breve segmento scorre lentamente.
 - **Riga job**: titolo su una riga con ellissi; sotto fase · percentuale · velocità · tempo
-  residuo; azioni a icona (annulla, mostra nella cartella).
+  residuo; azioni a icona (annulla, mostra nella cartella, e «Invia a PoundSad» con l'altoparlante
+  quando PoundSad è installata). L'esito di un invio a PoundSad sta sotto la riga, in una nota
+  neutra (in corso, annullato) o nel colore d'errore; un invio riuscito finisce nella riga della
+  fase. Il pulsante occupato resta focalizzabile (`aria-disabled`, `aria-busy`) e la fase
+  `send` ha il pulsante «Annulla l'invio a PoundSad».
 - **Stati vuoti**: una frase breve, molto spazio, un carattere decorativo.
 
 ## Icone

@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from nagare_host import poundsad, publish
+from nagare_host import __version__, poundsad, publish
 from nagare_host.config import Config, Limits
 from nagare_host.context import Context
 from nagare_host.errors import (BAD_REQUEST, NOT_FOUND, POUNDSAD_CLOSED, POUNDSAD_REFUSED,
@@ -199,7 +199,7 @@ class StatusTest(PoundSadTestCase):
         server = self.fake(version="0.2.1")
         self.assertEqual(self.status(), {"installed": True, "running": True, "version": "0.2.1"})
         self.assertEqual(server.requests[-1]["op"], "hello")
-        self.assertEqual(server.requests[-1]["client"], "nagare/1.1.0")
+        self.assertEqual(server.requests[-1]["client"], f"nagare/{__version__}")
 
     def test_a_hello_that_never_comes_is_not_running(self):
         self.fake().hello_delay = 0.6

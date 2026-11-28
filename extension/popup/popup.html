@@ -64,6 +64,37 @@
           <div class="options" id="audio-formats"></div>
         </fieldset>
 
+        <fieldset class="group" id="clips" hidden>
+          <legend class="label" data-text="clips.title"></legend>
+          <div class="segmented" id="clip-mode">
+            <label class="option"><input type="radio" name="clip-mode" value="whole" checked><span data-text="clips.whole"></span></label>
+            <label class="option"><input type="radio" name="clip-mode" value="clips"><span data-text="clips.some"></span></label>
+          </div>
+          <div class="clip-editor" id="clip-editor" hidden>
+            <div class="clip-track" hidden>
+              <div class="clip-timeline" id="clip-timeline" role="img"></div>
+              <p class="clip-scale" aria-hidden="true"><span>0:00</span><span id="clip-scale-end"></span></p>
+            </div>
+            <p class="clip-head" aria-hidden="true">
+              <span data-text="clips.start"></span>
+              <span data-text="clips.end"></span>
+            </p>
+            <ol class="clip-rows" id="clip-rows"></ol>
+            <div class="clip-foot">
+              <button class="button button-ghost" id="clip-add" type="button" aria-describedby="clip-summary" data-text="clips.add"></button>
+              <p class="hint" id="clip-summary" hidden></p>
+            </div>
+          </div>
+        </fieldset>
+
+        <div class="poundsad" id="poundsad" hidden>
+          <label class="check">
+            <input type="checkbox" id="poundsad-auto" aria-describedby="poundsad-hint">
+            <span data-text="poundsadAuto.label"></span>
+          </label>
+          <p class="hint" id="poundsad-hint" data-text="poundsadAuto.closed" hidden></p>
+        </div>
+
         <button class="button button-primary download-button" id="download-button" type="button" data-text="download.start"></button>
         <p class="hint" id="download-message" hidden></p>
       </div>

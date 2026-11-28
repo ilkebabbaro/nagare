@@ -23,7 +23,7 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "permissions": ["nativeMessaging", "storage", "activeTab"],
+  "permissions": ["nativeMessaging", "storage", "activeTab", "scripting"],
   "optional_permissions": ["cookies"],
   "optional_host_permissions": ["https://*.instagram.com/*"],
   "content_security_policy": {

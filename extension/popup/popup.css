@@ -95,6 +95,137 @@ body {
   min-height: 36px;
 }
 
+/* Clips: a timeline over the video, then one row of start – end per clip. */
+
+.clip-editor {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.clip-track {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-1);
+}
+
+.clip-timeline {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--sunken);
+}
+
+.clip-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--ink-2);
+}
+
+/* A clip that cannot be sent stays on the line, drawn in the error colour. */
+.clip-range.invalid {
+  background: var(--danger);
+}
+
+.clip-scale {
+  display: flex;
+  justify-content: space-between;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Index · start · Ora · dash · end · Ora · remove: the head uses the same columns. */
+.clip-head,
+.clip-row {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto 8px minmax(0, 1fr) auto 28px;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.clip-head {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.clip-head > span:first-child {
+  grid-column: 2 / span 2;
+}
+
+.clip-head > span:last-child {
+  grid-column: 5 / span 2;
+}
+
+/* Fixed columns: a hidden "Ora" must leave its column empty, not pull the next cell into it. */
+.clip-row > :nth-child(1) { grid-column: 1; }
+.clip-row > :nth-child(2) { grid-column: 2; }
+.clip-row > :nth-child(3) { grid-column: 3; }
+.clip-row > :nth-child(4) { grid-column: 4; }
+.clip-row > :nth-child(5) { grid-column: 5; }
+.clip-row > :nth-child(6) { grid-column: 6; }
+.clip-row > :nth-child(7) { grid-column: 7; }
+
+.clip-rows {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clip-index,
+.clip-dash {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.clip-time {
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.clip-time[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/* A single clip has no remove button, but keeps its column: the fields line up with the head. */
+.clip-remove[hidden] {
+  display: inline-flex !important;
+  visibility: hidden;
+}
+
+.clip-now {
+  padding: 0 var(--space-1);
+}
+
+.clip-error {
+  grid-column: 2 / -1;
+}
+
+.clip-foot {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+/* PoundSad option: the shared checkbox (base.css), with its hint below. */
+
+.poundsad {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
 /* Footer */
 
 .popup-footer {

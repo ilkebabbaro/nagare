@@ -80,3 +80,37 @@ export function formatPercent(fraction) {
 export function shortPath(path) {
   return path.replace(/^\/(?:var\/)?home\/[^/]+(?=\/|$)/, '~');
 }
+
+const CLOCK = /^(\d+)(?::(\d{1,2}))?(?::(\d{1,2}))?(?:[.,](\d+))?$/;
+
+/**
+ * Reads a point in a video as the user writes it: "83", "83,5", "1:23", "1:23.4", "1:02:03".
+ * After the first part, minutes and seconds stay below 60; decimals only at the end.
+ * @param {string} text
+ * @returns {number | null} seconds, rounded to the millisecond; null when it is not a time
+ */
+export function parseClock(text) {
+  const match = CLOCK.exec(String(text).trim());
+  if (!match) return null;
+  const [, first, second, third, decimals] = match;
+  const parts = [first, second, third].filter((part) => part !== undefined).map(Number);
+  if (parts.slice(1).some((part) => part >= 60)) return null;
+  const whole = parts.reduce((total, part) => total * 60 + part, 0);
+  const seconds = whole + (decimals ? Number(`0.${decimals}`) : 0);
+  return Math.round(seconds * 1000) / 1000;
+}
+
+/**
+ * Writes a point in a video the way parseClock reads it, with the Italian decimal comma and
+ * only the decimals it has: "0:00", "1:23,4", "1:02:03,25".
+ * @param {number} totalSeconds
+ * @returns {string}
+ */
+export function formatClock(totalSeconds) {
+  // Whole milliseconds first, so 59.9996 becomes 1:00 instead of 0:60.
+  const ms = Math.max(0, Math.round(totalSeconds * 1000));
+  const seconds = Math.floor(ms / 1000);
+  const fraction = String(ms % 1000).padStart(3, '0').replace(/0+$/, '');
+  const clock = formatDuration(seconds);
+  return fraction ? `${clock},${fraction}` : clock;
+}

@@ -5,7 +5,7 @@
 
 import {
   clearJobs, download, getSettings, hasInstagramAccess, probe, requestInstagramAccess,
-  saveSettings, updateTools,
+  saveSettings, updateTools, watchPoundSad,
 } from '../shared/client.js';
 import {
   AUDIO_FORMATS, DEFAULT_SETTINGS, LIMITS, MODE, SITE, VIDEO_CONTAINERS, detectSite, isFinished,
@@ -18,6 +18,9 @@ import { icon } from '../shared/icons.js';
 import { mountJobList } from '../shared/job-list.js';
 import { STR, messageFor } from '../shared/strings.js';
 import { setupTheme } from '../shared/theme.js';
+import { clearDraft, loadDraft, saveDraft } from './clip-draft.js';
+import { createClipEditor } from './clip-editor.js';
+import { connectPlayback } from './playback.js';
 
 const ui = {
   themeButton: byId('theme-button'),
@@ -38,6 +41,9 @@ const ui = {
   containers: byId('containers'),
   containerHint: byId('container-hint'),
   audioFormats: byId('audio-formats'),
+  poundsad: byId('poundsad'),
+  poundsadAuto: byId('poundsad-auto'),
+  poundsadHint: byId('poundsad-hint'),
   downloadButton: byId('download-button'),
   downloadMessage: byId('download-message'),
   jobs: byId('jobs'),
@@ -56,6 +62,9 @@ const ui = {
 // The form is usable before the saved settings arrive, so it starts from the defaults.
 let settings = { ...DEFAULT_SETTINGS };
 let media = null;       // MediaInfo of the address in the field
+let probedUrl = null;   // the address it was probed with: the key of its cache and clip draft
+let downloading = false;
+let poundsadRunning = true; // only a status that says otherwise shows the hint
 let height = null;      // chosen resolution: not saved, it depends on each video
 let probeCount = 0;     // only the newest analysis may change the view
 
@@ -64,6 +73,21 @@ ui.url.placeholder = STR.download.urlPlaceholder;
 ui.converterButton.append(icon('external'));
 setupTheme(ui.themeButton);
 mountJobList(ui.jobs, showActivity);
+const clips = createClipEditor({
+  group: byId('clips'),
+  mode: byId('clip-mode'),
+  panel: byId('clip-editor'),
+  timeline: byId('clip-timeline'),
+  scaleEnd: byId('clip-scale-end'),
+  rows: byId('clip-rows'),
+  addButton: byId('clip-add'),
+  summary: byId('clip-summary'),
+}, {
+  onChange({ draft }) {
+    if (probedUrl) saveDraft(probedUrl, draft);
+    showDownloadButton();
+  },
+});
 bindEvents();
 start();
 
@@ -82,6 +106,7 @@ async function start() {
   for (const part of [ui.downloader, ui.converter, ui.footer]) part.hidden = !status.connected;
   if (!status.connected) return;
   showYtdlp(status.hello.tools.ytdlp);
+  watchPoundSad(showPoundSad); // again whenever the popup becomes visible
   ui.url.focus(); // the first focus belongs to the address, never to a button further down
   await prefillFromActiveTab();
 }
@@ -99,6 +124,10 @@ function bindEvents() {
   ui.mode.addEventListener('change', (event) => {
     remember({ mode: event.target.value });
     showMode();
+  });
+  ui.poundsadAuto.addEventListener('change', () => {
+    remember({ poundsadAuto: ui.poundsadAuto.checked });
+    showPoundSadHint();
   });
   ui.downloadButton.addEventListener('click', startDownload);
   ui.clearButton.addEventListener('click', () => clearJobs());
@@ -172,7 +201,7 @@ async function analyse() {
   ui.probeProgress.hidden = false;
   try {
     const info = await probe(url);
-    if (count === probeCount) showMedia(info);
+    if (count === probeCount) showMedia(info, url);
   } catch (error) {
     if (count === probeCount) showMessage(ui.probeMessage, messageFor(error), true);
   } finally {
@@ -186,24 +215,40 @@ function resetAnalysis() {
   ui.probeProgress.hidden = true;
   showMessage(ui.probeMessage, '');
   media = null;
+  probedUrl = null;
   ui.choices.hidden = true;
 }
 
 // Media and choices
 
-function showMedia(info) {
+function showMedia(info, url) {
   media = info;
+  probedUrl = url;
   height = info.video[0]?.height ?? null;
   showMessage(ui.probeMessage, '');
   showMessage(ui.downloadMessage, '');
-  ui.media.replaceChildren(...mediaCard(info));
+  ui.media.replaceChildren(...mediaCard(info).filter(Boolean)); // thumbnail may be null
   renderOptions(ui.heights, 'height', info.video.map((format) => ({
     value: format.height,
     label: format.label,
     note: format.size ? STR.download.estimate(formatBytes(format.size)) : null,
   })), height, (value) => { height = value; });
   showMode();
+  clips.hide();
+  showDownloadButton();
   ui.choices.hidden = false;
+  if (info.items <= 1) showClips(info, url);
+}
+
+/** Offers clips for a single video, with the draft of its page and the "Ora" buttons. */
+async function showClips(info, url) {
+  const count = probeCount;
+  const draft = await loadDraft(url).catch(() => null);
+  if (count !== probeCount) return;
+  clips.show({ duration: info.duration, draft });
+  showDownloadButton();
+  const reader = await connectPlayback(url, info).catch(() => null);
+  if (count === probeCount) clips.setReader(reader);
 }
 
 function mediaCard(info) {
@@ -264,6 +309,19 @@ function showMode() {
   ui.audioPanel.hidden = mode !== MODE.AUDIO;
 }
 
+/** The option appears only for those who have PoundSad. */
+function showPoundSad({ installed, running }) {
+  ui.poundsad.hidden = !installed;
+  ui.poundsadAuto.checked = settings.poundsadAuto;
+  poundsadRunning = running;
+  showPoundSadHint();
+}
+
+/** A closed PoundSad matters only to those who send to it. */
+function showPoundSadHint() {
+  ui.poundsadHint.hidden = poundsadRunning || !ui.poundsadAuto.checked;
+}
+
 function remember(partial) {
   Object.assign(settings, partial);
   saveSettings(partial);
@@ -271,19 +329,34 @@ function remember(partial) {
 
 // Download and activity
 
+/** "Scarica", or how many clips it downloads; off while a clip is not right. */
+function showDownloadButton() {
+  const { enabled, valid, count } = clips.status();
+  ui.downloadButton.textContent = enabled ? STR.clips.download(count) : STR.download.start;
+  ui.downloadButton.disabled = downloading || !valid;
+}
+
 async function startDownload() {
+  const { enabled, valid } = clips.status();
+  if (!valid) return;
   const mode = currentMode();
+  const url = probedUrl;
   const request = { url: media.url, mode, title: media.title?.slice(0, LIMITS.MAX_TITLE_LENGTH) };
   if (mode === MODE.VIDEO) Object.assign(request, { height, container: settings.container });
   else request.audioFormat = settings.audioFormat;
-  ui.downloadButton.disabled = true;
+  if (enabled) request.sections = clips.sections();
+  if (!ui.poundsad.hidden && ui.poundsadAuto.checked) request.poundsad = true;
+  downloading = true;
+  showDownloadButton();
   try {
     await download(request);
+    if (enabled && url) clearDraft(url).catch(() => {});
     showMessage(ui.downloadMessage, STR.download.started);
   } catch (error) {
     showMessage(ui.downloadMessage, messageFor(error), true);
   } finally {
-    ui.downloadButton.disabled = false;
+    downloading = false;
+    showDownloadButton();
   }
 }
 

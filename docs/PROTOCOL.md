@@ -26,6 +26,7 @@ esattamente una risposta.
 | `convert.commit` | host | `{ jobId }` | `{}` |
 | `job.cancel` | host | `{ jobId }` | `{}` |
 | `jobs.clear` | service worker | `{}` | `{}` |
+| `extension.reload` | service worker | `{}` | `{}` (poi l'estensione si ricarica) |
 | `folder.open` | host | `{ file? }` | `{}` |
 | `tools.update` | host | `{}` | `{ version }` |
 | `poundsad.status` | host | `{}` | `PoundSadStatus` |
@@ -44,19 +45,54 @@ anche dopo che il service worker ha riavviato l'host.
 
 ```json
 { "connected": true, "hello": { "…": "Hello" } }
+{ "connected": true, "hello": { "…": "Hello" }, "update": { "version": "1.2.0", "reloadable": true } }
 { "connected": false, "error": { "code": "HOST_MISSING", "message": "…" } }
+{ "connected": false, "error": { "code": "EXTENSION_OUTDATED", "message": "…" },
+  "update": { "version": "1.3.0", "reloadable": true } }
 ```
 
-`host.status` risponde sempre `ok: true`: lo stato della connessione sta nel risultato. Se
-`hello.protocol` è diverso da `PROTOCOL_VERSION` di `protocol.js`, il risultato è
-`connected: false` con `HOST_OUTDATED`: l'estensione e il componente locale vanno riallineati
-rieseguendo l'installer.
+`host.status` risponde sempre `ok: true`: lo stato della connessione sta nel risultato. Il service
+worker confronta `hello` con l'estensione che sta girando:
+
+- `hello.protocol` minore di `PROTOCOL_VERSION`: `connected: false` con `HOST_OUTDATED`, il
+  componente locale va aggiornato rieseguendo l'installer.
+- `hello.protocol` maggiore di `PROTOCOL_VERSION`: `connected: false` con `EXTENSION_OUTDATED` e
+  `update`. L'installer ha già aggiornato i file dell'estensione, ma il browser esegue ancora
+  quelli vecchi.
+- Stesso protocollo ma `hello.version` più recente di `chrome.runtime.getManifest().version`
+  (confronto numerico per componenti, `1.10.0` > `1.9.0`): `connected: true` con `update`. Tutto
+  funziona, ma c'è una versione più nuova da caricare.
+
+`update.version` è `hello.version`. `update.reloadable` è vero quando l'estensione è caricata come
+«decompressa» (`chrome.management.getSelf()` → `installType: "development"`, che non richiede
+permessi): in quel caso `extension.reload` la ricarica dalla cartella da cui il browser la legge.
+Altrimenti (per esempio un `.xpi` installato in Firefox) la UI spiega di installare il nuovo
+pacchetto.
+
+### Aggiornamento dell'estensione
+
+L'installer copia l'estensione in una cartella fissa, `$XDG_DATA_HOME/nagare/extension`
+(predefinito `~/.local/share/nagare/extension`), accanto al componente locale: l'utente la carica
+da lì una sola volta. Ogni installazione successiva sostituisce insieme componente locale ed
+estensione, quindi la versione dei file dell'estensione su disco è sempre quella di `hello`.
+
+`extension.reload` (solo service worker) chiama `chrome.runtime.reload()` dopo aver risposto. Lo
+rifiuta con `BAD_REQUEST` se `update.reloadable` non è vero, e con `BUSY` se ci sono job
+`queued` o `running`: ricaricare chiude la connessione con il componente locale e
+interromperebbe download e conversioni. La UI mostra il pulsante «Ricarica» solo quando
+`update.reloadable` è vero, e lo disattiva con una spiegazione finché ci sono job attivi.
+
+Se dopo una ricarica la versione resta indietro, il browser legge l'estensione da un'altra
+cartella (per esempio da un'installazione precedente alla 1.2.0, caricata dalla cartella del
+progetto): la UI lo riconosce perché ricorda in `storage.local` (`reloadedFor: "<version>"`) di aver
+già ricaricato per quella versione, e al posto del pulsante spiega di caricare l'estensione da
+`~/.local/share/nagare/extension`.
 
 ### Hello
 
 ```json
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "protocol": 2,
   "outputDir": "/var/home/utente/Scaricati/Nagare",
   "tools": {
@@ -338,6 +374,8 @@ l'errore del primo file non inviato. Se un invio dello stesso job è già in cor
 | `NO_SPACE` | host | spazio su disco insufficiente |
 | `NOT_FOUND` | SW · host | job inesistente, oppure file di `poundsad.send` non più nella cartella di destinazione |
 | `UNSUPPORTED` | host | operazione non disponibile, ad esempio aggiornare uno yt-dlp di sistema |
+| `EXTENSION_OUTDATED` | SW | il componente locale è più nuovo dell'estensione in esecuzione: va ricaricata |
+| `BUSY` | SW | operazione rifiutata finché ci sono download o conversioni in corso |
 | `POUNDSAD_CLOSED` | host | PoundSad non è aperto (o non ha il socket d'importazione) |
 | `POUNDSAD_REFUSED` | host | PoundSad ha rifiutato il file, oppure la comunicazione con PoundSad non è riuscita |
 | `INTERNAL` | SW · host | errore imprevisto (i dettagli finiscono solo nei log) |
@@ -390,6 +428,7 @@ Al massimo 200 cookie. Regole per ciascuno (un cookie non valido fa rifiutare la
 | `storage.session` | `job:<id>` | Job |
 | `storage.session` | `probe:<url>` | `{ at, info }`: cache di `media.probe` per 10 minuti |
 | `storage.session` | `clips:<url>` | `{ at, enabled, sections: [{ start, end }] }`: bozza degli spezzoni della pagina, con lo stesso `url` della chiave `probe:` |
+| `storage.local` | `reloadedFor` | versione per cui `extension.reload` è già stato usato (vedi «Aggiornamento dell'estensione») |
 | `storage.local` | `settings` | `{ theme, mode, container, audioFormat, convertQuality, poundsadAuto }` |
 | `localStorage` | `nagare.theme` | copia sincrona del tema, letta prima del primo disegno per evitare lampi; la fonte resta `settings` |
 
@@ -401,6 +440,7 @@ PoundSad» del popup e del convertitore: diventa `poundsad` nelle richieste.
 | `protocol` | Versione | Novità |
 |---|---|---|
 | 1 | 1.0.0 | prima versione |
+| 2 | 1.2.0 | `host.status.update`, `extension.reload`, `EXTENSION_OUTDATED`, `BUSY`; nessun cambiamento nei messaggi dell'host |
 | 2 | 1.1.0 | `sections`, `poundsad`, `Job.files`, `Job.poundsad`, `poundsad.status`, `poundsad.send`, `poundsad.sendJob` |
 
 Un host 1.0.0 ignorerebbe `sections` e scaricherebbe il video intero: per questo il numero è

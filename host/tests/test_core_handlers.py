@@ -31,7 +31,7 @@ class CoreHandlersTest(HandlerTestCase):
                       ffmpeg=Tool("/usr/bin/ffmpeg", "9.0.2"), ffprobe=Tool("/usr/bin/ffprobe", None),
                       js_runtime=JsRuntime("deno", "/x/deno"))
         self.assertEqual(core_handlers.handle_hello(self.context(tools), {}), {
-            "version": "1.1.0",
+            "version": "1.2.0",
             "protocol": 2,
             "outputDir": str(self.config.output_dir),
             "tools": {

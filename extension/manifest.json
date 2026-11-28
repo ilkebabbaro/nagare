@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Nagare",
   "description": "Scarica video e audio da YouTube e Instagram e converte i tuoi file.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "minimum_chrome_version": "120",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu1ru+6Jp9Jncbg7utGwzcmKg6EjOeINiA7lQBwU+93nuZrj2x2WrVGavUe06RMgX3lmta4XVowFNss1x4CuoBjTu+DbbgDy6YdjQG24GMQoRFc+28J2CTj643qChvk+bdDaAgo3l6qIujmYyh3HDtvFtWINOgqV2yHR2qUIufguzq+xL1OTO4DzzkbU9QDO8/zc8RtJs+dbka4enCCaQWG6TPyfvaHOwd5ONqpP3knE7nivITTJbSHWKWZq5grFk7UelGzhERtI0rXgUTTBJxOUrOjGWGFYCYojvfILcd3mqecx1zVIp0pqimlUeTDdOIfW61qhuVGtQ9HNlyGH2FwIDAQAB",
   "background": {

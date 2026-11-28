@@ -24,6 +24,7 @@ export const MSG = Object.freeze({
   POUNDSAD_STATUS: 'poundsad.status',
   POUNDSAD_SEND: 'poundsad.send',
   POUNDSAD_SEND_JOB: 'poundsad.sendJob',
+  EXTENSION_RELOAD: 'extension.reload',
 });
 
 export const SITE = Object.freeze({ YOUTUBE: 'youtube', INSTAGRAM: 'instagram' });
@@ -75,6 +76,8 @@ export const ERROR = Object.freeze({
   HOST_FORBIDDEN: 'HOST_FORBIDDEN',
   HOST_DISCONNECTED: 'HOST_DISCONNECTED',
   HOST_OUTDATED: 'HOST_OUTDATED',
+  EXTENSION_OUTDATED: 'EXTENSION_OUTDATED',
+  BUSY: 'BUSY',
   TIMEOUT: 'TIMEOUT',
   BAD_REQUEST: 'BAD_REQUEST',
   UNSUPPORTED_URL: 'UNSUPPORTED_URL',
@@ -99,6 +102,7 @@ export const STORAGE = Object.freeze({
   PROBE_PREFIX: 'probe:',
   CLIPS_PREFIX: 'clips:',
   SETTINGS: 'settings',
+  RELOADED_FOR: 'reloadedFor',
 });
 
 export const DEFAULT_SETTINGS = Object.freeze({

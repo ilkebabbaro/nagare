@@ -95,6 +95,12 @@ esiste e il predefinito è il rilevamento automatico. Per Firefox il pacchetto c
 dalla cartella `extension/` (fuori dagli store Chrome, Edge e Brave bloccano i `.crx` non firmati da
 Google), e l'ID resta quello fisso.
 
+**Cartella dell'estensione**: l'installer copia `extension/` in `$XDG_DATA_HOME/nagare/extension`
+e il browser la carica da lì, non dalla cartella del progetto o del pacchetto. Così aggiornare
+vuol dire estrarre il nuovo pacchetto, eseguire l'installer e premere «Ricarica» nel popup (vedi
+«Aggiornamento dell'estensione» in PROTOCOL.md); per i browser Flatpak il permesso di sola lettura
+riguarda quella cartella.
+
 ## Modello di sicurezza
 
 - **Permessi minimi**: `nativeMessaging`, `storage`, `activeTab`, `scripting`. `scripting` serve

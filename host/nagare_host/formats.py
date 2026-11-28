@@ -2,14 +2,14 @@
 
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qs, urlsplit
 
 from .errors import UNSUPPORTED_URL, HostError
 from .tools import JsRuntime
-from .validation import MediaUrl
+from .validation import MediaUrl, Section
 
 VIDEO_CONTAINERS = ("mp4", "mkv")
 AUDIO_FORMATS = ("mp3", "m4a", "opus", "flac", "wav")
@@ -19,6 +19,14 @@ MIN_HEIGHT, MAX_HEIGHT = 144, 7680  # 7680: the long side of a vertical 8K video
 # file rather than the one already downloaded. Audio names differ by their extension already.
 VIDEO_OUTPUT = "%(title).150B [%(id)s] %(resolution)s.%(ext)s"
 AUDIO_OUTPUT = "%(title).150B [%(id)s].%(ext)s"
+# A clip is first named "<name> #<start>.<ext>", unique in the job folder (clips never share a
+# start), then published as "<name> [clip 01m23s-02m10s].<ext>" (docs/PROTOCOL.md, Spezzoni).
+CLIP_MARKER = " #"
+_CLIP_OUTPUT_SUFFIX = CLIP_MARKER + "%(section_start)s.%(ext)s"
+MAX_CLIP_NAME_BYTES = 240  # of the 255 a file name may take: " (N)" may still be added
+# ffmpeg cuts webm audio by stream copy only at its clusters, seconds away from the asked start:
+# audio clips are re-encoded too, at a bitrate high enough for the final conversion not to suffer.
+_CLIP_AUDIO_ARGS = "ffmpeg_o:-b:a 256k"
 SINGLE_MEDIA_MESSAGE = "Indirizzo non supportato: apri un singolo video o post."
 
 # A live in progress never ends: refused by the probe, and by yt-dlp itself when downloading (a
@@ -33,11 +41,14 @@ REJECTED_EXIT_STATUS = 101
 DOWNLOAD_PREFIX = "nagare-download "
 POSTPROCESS_PREFIX = "nagare-postprocess "
 FILE_PREFIX = "nagare-file "
+SECTION_PREFIX = "nagare-section "
 _ITEM_FIELDS = '"index": %(info.playlist_index|null)j, "count": %(info.n_entries|null)j'
 DOWNLOAD_TEMPLATE = ("download:" + DOWNLOAD_PREFIX
                      + '{"progress": %(progress)j, "vcodec": %(info.vcodec|null)j, ' + _ITEM_FIELDS + "}")
 POSTPROCESS_TEMPLATE = "postprocess:" + POSTPROCESS_PREFIX + '{"progress": %(progress)j, ' + _ITEM_FIELDS + "}"
-FILE_TEMPLATE = "after_move:" + FILE_PREFIX + "%(filepath)j"
+FILE_TEMPLATE = "after_move:" + FILE_PREFIX + '{"path": %(filepath)j, "start": %(section_start|null)j}'
+# Printed as each clip starts: ffmpeg, which cuts it, reports no progress until it is done.
+SECTION_TEMPLATE = "before_dl:" + SECTION_PREFIX + '{"start": %(section_start|null)j}'
 
 # Same shapes as isMediaPage() in extension/shared/protocol.js: one video, or one post.
 _YOUTUBE_VIDEO_PATH = re.compile(r"/(?:shorts|live|embed)/[\w-]{6,}", re.ASCII)
@@ -78,26 +89,49 @@ def probe_args(base: list[str], url: str) -> list[str]:
     return [*base, "-J", "--skip-download", "--no-playlist", "--flat-playlist", "--", url]
 
 
-def video_selection(height: int, container: str) -> list[str]:
+def video_selection(height: int, container: str, *, clips: bool = False) -> list[str]:
     """Streams at the chosen height or the best one below it (the smallest if all are taller), and the name."""
     selector = f"bv*[height<={height}]+ba/b[height<={height}]/wv*+ba/w"
     # For mp4, height comes before codec: H.264 and AAC win only among streams of the same height.
     sort = ["-S", "lang,height,vcodec:h264,acodec:aac"] if container == "mp4" else []
     return ["-f", selector, *sort, "--merge-output-format", container, "--remux-video", container,
-            "-o", VIDEO_OUTPUT]
+            "-o", _output(VIDEO_OUTPUT, clips)]
 
 
-def audio_selection(audio_format: str) -> list[str]:
+def audio_selection(audio_format: str, *, clips: bool = False) -> list[str]:
     codec = _AUDIO_SOURCE_CODECS.get(audio_format)
     selector = f"ba[acodec^={codec}]/ba/b" if codec else "ba/b"
-    return ["-f", selector, "-x", "--audio-format", audio_format, "--audio-quality", "0", "-o", AUDIO_OUTPUT]
+    clip_args = ["--downloader-args", _CLIP_AUDIO_ARGS] if clips else []
+    return ["-f", selector, "-x", "--audio-format", audio_format, "--audio-quality", "0", *clip_args,
+            "-o", _output(AUDIO_OUTPUT, clips)]
 
 
-def download_args(base: list[str], url: str, selection: list[str], *, job_dir: Path) -> list[str]:
+def _output(template: str, clips: bool) -> str:
+    return template.removesuffix(".%(ext)s") + _CLIP_OUTPUT_SUFFIX if clips else template
+
+
+def section_args(sections: Sequence[Section]) -> list[str]:
+    """One file per clip, cut where asked: without forced keyframes a cut falls on the keyframe
+    before (video) or on a webm cluster (audio), up to seconds away."""
+    if not sections:
+        return []
+    ranges = [arg for section in sections
+              for arg in ("--download-sections", f"*{_seconds_text(section.start)}-{_seconds_text(section.end)}")]
+    return [*ranges, "--force-keyframes-at-cuts", "--print", SECTION_TEMPLATE]
+
+
+def _seconds_text(seconds: float) -> str:
+    """83.4 -> "83.4", 5.0 -> "5": plain decimals, never an exponent."""
+    return f"{seconds:.3f}".rstrip("0").rstrip(".")
+
+
+def download_args(base: list[str], url: str, selection: list[str], *, job_dir: Path,
+                  sections: Sequence[Section] = ()) -> list[str]:
     """yt-dlp works only in the job's private folder (home, and so temp): the output folder may
     hold links planted by other apps, which yt-dlp would follow. The host publishes the result."""
     return [
         *base, "--no-playlist", "--flat-playlist", "--break-match-filters", LIVE_FILTER, *selection,
+        *section_args(sections),
         "--embed-metadata", "--no-overwrites",
         "-P", f"home:{job_dir}",
         # --print implies --quiet, which would send the postprocess lines to stderr.
@@ -107,6 +141,26 @@ def download_args(base: list[str], url: str, selection: list[str], *, job_dir: P
         "--print", FILE_TEMPLATE,
         "--", url,
     ]
+
+
+def clip_name(work_name: str, section: Section) -> str:
+    """The published name of a clip that yt-dlp wrote as "<name> #<start>.<ext>"."""
+    path = Path(work_name)
+    # The last marker is the one yt-dlp added: a title may hold " #" too.
+    base = path.stem.rpartition(CLIP_MARKER)[0] or path.stem
+    tag = f" [clip {clip_timestamp(section.start)}-{clip_timestamp(section.end)}]{path.suffix}"
+    # The tag must stay whole (PoundSad names a clip's sound after it): the base gives way instead,
+    # cut on a character boundary, leaving room for the " (N)" of a name clash.
+    room = max(MAX_CLIP_NAME_BYTES - len(tag.encode("utf-8")), 1)
+    base = base.encode("utf-8")[:room].decode("utf-8", "ignore").rstrip() or "clip"
+    return base + tag
+
+
+def clip_timestamp(seconds: float) -> str:
+    """83.9 -> "01m23s", 3723 -> "1h02m03s": whole seconds, truncated."""
+    hours, rest = divmod(int(seconds), 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}h{minutes:02d}m{secs:02d}s" if hours else f"{minutes:02d}m{secs:02d}s"
 
 
 # ---- MediaInfo -------------------------------------------------------------------------------

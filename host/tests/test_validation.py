@@ -2,7 +2,8 @@ import unittest
 
 from nagare_host.errors import BAD_REQUEST, UNSUPPORTED_URL, HostError
 from nagare_host.validation import (
-    MediaUrl, get_bool, get_enum, get_file_name, get_int, get_list, get_str, safe_filename, validate_media_url,
+    MediaUrl, Section, get_bool, get_enum, get_file_name, get_int, get_list, get_sections, get_str, safe_filename,
+    validate_media_url,
 )
 
 
@@ -55,6 +56,66 @@ class FieldGetterTest(unittest.TestCase):
                     "clip\u202e4pm.exe", 5, "x" * 256):
             with self.subTest(bad=bad):
                 self.assertBadRequest(lambda: get_file_name({"file": bad}, "file"), "file")
+
+
+class SectionsTest(unittest.TestCase):
+    def sections(self, *items):
+        return get_sections({"sections": list(items)}, "sections")
+
+    def assertRefused(self, *items):
+        with self.assertRaises(HostError) as caught:
+            self.sections(*items)
+        self.assertEqual(caught.exception.code, BAD_REQUEST)
+        self.assertIn("«sections»", caught.exception.message)
+        return caught.exception.message
+
+    def test_absent_or_empty_is_the_whole_video(self):
+        self.assertEqual(get_sections({}, "sections"), [])
+        self.assertEqual(get_sections({"sections": None}, "sections"), [])
+        self.assertEqual(self.sections(), [])
+
+    def test_sorted_by_start_and_rounded_to_the_millisecond(self):
+        self.assertEqual(self.sections({"start": 300, "end": 312.25}, {"start": 83.4, "end": 130.9}),
+                         [Section(83.4, 130.9), Section(300.0, 312.25)])
+        self.assertEqual(self.sections({"start": 1.00049, "end": 2.0004}), [Section(1.0, 2.0)])
+        self.assertEqual(self.sections({"start": 1.2344, "end": 1.7346}), [Section(1.234, 1.735)])
+        [section] = self.sections({"start": -0.0001, "end": 1})  # -0.0001 rounds to 0, never "-0"
+        self.assertEqual(str(section.start), "0.0")
+        self.assertIsInstance(self.sections({"start": 0, "end": 1})[0].end, float)
+
+    def test_limits(self):
+        self.assertEqual(self.sections({"start": 0, "end": 0.5}), [Section(0.0, 0.5)])
+        self.assertEqual(self.sections({"start": 86399.5, "end": 86400}), [Section(86399.5, 86400.0)])
+        self.assertEqual(self.sections({"start": 1.2, "end": 1.7}), [Section(1.2, 1.7)])  # 0.4999… as floats
+        self.assertEqual(self.sections({"start": 0.9996, "end": 1.4996}), [Section(1.0, 1.5)])  # rounded first
+        self.assertEqual(len(self.sections(*({"start": i, "end": i + 1} for i in range(10)))), 10)
+        self.assertRefused(*({"start": i, "end": i + 1} for i in range(11)))
+        for start, end in ((0, 0.499), (1, 1.4994), (5, 5), (5, 4), (-1, 2), (-0.001, 2), (86399.6, 86400.1),
+                           (0, 86401), (0, 10**400), (10**400, 10**401)):
+            with self.subTest(start=start, end=end):
+                self.assertRefused({"start": start, "end": end})
+
+    def test_numbers_only(self):
+        for value in (True, False, None, "1", [1], {"s": 1}, float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                self.assertRefused({"start": value, "end": 5})
+                self.assertRefused({"start": 0, "end": value})
+
+    def test_items_must_be_clips(self):
+        for item in (1, "0-5", [0, 5], None, {"start": 0}, {"end": 5}, {}):
+            with self.subTest(item=item):
+                self.assertRefused(item)
+        with self.assertRaises(HostError):
+            get_sections({"sections": {"start": 0, "end": 5}}, "sections")
+
+    def test_no_overlap_but_touching_is_fine(self):
+        self.assertEqual(self.sections({"start": 5, "end": 10}, {"start": 0, "end": 5}),
+                         [Section(0.0, 5.0), Section(5.0, 10.0)])
+        self.assertEqual(len(self.sections({"start": 5.0004, "end": 10}, {"start": 0, "end": 5})), 2)  # 5.0 both
+        message = self.assertRefused({"start": 0, "end": 5}, {"start": 4.999, "end": 10})
+        self.assertIn("sovrappongono", message)
+        self.assertRefused({"start": 0, "end": 10}, {"start": 2, "end": 3})  # one inside the other
+        self.assertRefused({"start": 0, "end": 5}, {"start": 0, "end": 5})
 
 
 class MediaUrlTest(unittest.TestCase):

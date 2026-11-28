@@ -13,7 +13,7 @@ from .errors import DOWNLOAD_FAILED, PROBE_FAILED, UNSUPPORTED, UNSUPPORTED_URL,
 from .jobs import Job
 from .publish import publish
 from .tools import is_private, read_version
-from .validation import MediaUrl, get_enum, get_int, get_str, validate_media_url
+from .validation import MediaUrl, Section, get_bool, get_enum, get_int, get_sections, get_str, validate_media_url
 
 log = logging.getLogger(__name__)
 
@@ -39,19 +39,21 @@ def handle_probe(ctx: Context, payload: dict) -> dict:
 
 def handle_download(ctx: Context, payload: dict) -> dict:
     media = _single_media(payload)
+    sections = get_sections(payload, "sections")
     if get_enum(payload, "mode", ("video", "audio")) == "video":
         height = get_int(payload, "height", min_value=formats.MIN_HEIGHT, max_value=formats.MAX_HEIGHT)
         container = get_enum(payload, "container", formats.VIDEO_CONTAINERS, required=False, default="mp4")
-        selection = formats.video_selection(height, container)
+        selection = formats.video_selection(height, container, clips=bool(sections))
     else:
         audio_format = get_enum(payload, "audioFormat", formats.AUDIO_FORMATS, required=False, default="mp3")
-        selection = formats.audio_selection(audio_format)
-    title = get_str(payload, "title", max_len=300, required=False) or media.url
-    cookies = _cookies(payload, media)
+        selection = formats.audio_selection(audio_format, clips=bool(sections))
+    title = get_str(payload, "title", max_len=300, required=False)
+    request = _Request(media.url, selection, sections, _cookies(payload, media),
+                       poundsad=get_bool(payload, "poundsad"), title=title)
     ctx.tools.require("ytdlp")  # TOOL_MISSING now, rather than after waiting in the queue
     ctx.tools.require("ffmpeg")
-    job = ctx.jobs.create("download", title)
-    ctx.jobs.submit(job, lambda job: _download(ctx, job, media.url, selection, cookies), pool="download")
+    job = ctx.jobs.create("download", title or media.url)
+    ctx.jobs.submit(job, lambda job: _download(ctx, job, request), pool="download")
     return {"jobId": job.id}
 
 
@@ -69,21 +71,35 @@ def handle_tools_update(ctx: Context, payload: dict) -> dict:
     return {"version": version}
 
 
-def _download(ctx: Context, job: Job, url: str, selection: list[str], cookies: list[Cookie]) -> None:
+@dataclasses.dataclass(frozen=True)
+class _Request:
+    url: str
+    selection: list[str]
+    sections: list[Section]  # [] for the whole video
+    cookies: list[Cookie]
+    poundsad: bool
+    title: str | None  # as the user saw it; None when the job shows the URL instead
+
+
+def _download(ctx: Context, job: Job, request: _Request) -> None:
     ctx.config.ensure_dirs()
     job_dir = ctx.config.work_dir / job.id  # yt-dlp's only folder, deleted whatever happens
     job_dir.mkdir(mode=0o700)
     job.add_cleanup(lambda: shutil.rmtree(job_dir, ignore_errors=True))
-    names: list[str] = []
+    names: list[tuple[str, str]] = []  # (name in job_dir, published name), in the order they came out
+    clips = progress.SectionProgress(request.sections) if request.sections else None
 
     def on_line(line: str) -> None:
-        if (path := progress.parse_final_path(line)) is not None:
-            names.append(Path(path).name)  # only the name: the file must be in job_dir
-        elif (update := progress.parse_progress(line)) is not None:
+        if (final := progress.parse_final_file(line)) is not None:
+            name = Path(final.path).name  # only the name: the file must be in job_dir
+            section = clips.find(final.start) if clips else None
+            names.append((name, formats.clip_name(name, section) if section else name))
+        elif (update := clips.feed(line) if clips else progress.parse_progress(line)) is not None:
             job.update(**dataclasses.asdict(update))
 
-    with _cookie_path(ctx, cookies) as cookie_path:
-        args = formats.download_args(_base_args(ctx, cookie_path), url, selection, job_dir=job_dir)
+    with _cookie_path(ctx, request.cookies) as cookie_path:
+        args = formats.download_args(_base_args(ctx, cookie_path), request.url, request.selection,
+                                     job_dir=job_dir, sections=request.sections)
         result = proc.run_streaming(job, args, on_line)
     job.raise_if_cancelled()
     if not names:
@@ -94,9 +110,12 @@ def _download(ctx: Context, job: Job, url: str, selection: list[str], cookies: l
         raise ytdlp_errors.classify_error(result.stderr_tail, DOWNLOAD_FAILED)
     if result.returncode != 0:  # e.g. the photos of a mixed post: the videos did arrive
         log.warning("yt-dlp finished with errors: %s", ytdlp_errors.error_lines(result.stderr_tail))
-    published = [publish(job_dir / name, ctx.config.output_dir, name) for name in names]
+    published = [publish(job_dir / name, ctx.config.output_dir, final) for name, final in names]
     job.data["path"] = str(published[0])  # a multi-item post shows its first file
-    job.update(progress=1.0, file=published[0].name)
+    job.update(progress=1.0, file=published[0].name, files=[path.name for path in published])
+    if request.poundsad:
+        from .poundsad import deliver  # here: a broken PoundSad module breaks only the hand-off
+        deliver(ctx, job, published, request.title)
 
 
 def _single_media(payload: dict) -> MediaUrl:

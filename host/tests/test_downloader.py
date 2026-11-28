@@ -5,8 +5,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from nagare_host import downloader, formats
 from nagare_host.config import Config, Limits
@@ -54,6 +56,19 @@ def progress_line(status, done, total, vcodec="avc1.4D400C"):
     return formats.DOWNLOAD_PREFIX + json.dumps({"progress": {"status": status, "downloaded_bytes": done,
                                                               "total_bytes": total, "speed": 1000, "eta": 1},
                                                  "vcodec": vcodec, "index": None, "count": None})
+
+
+def file_line(name, start=None):
+    return formats.FILE_PREFIX + json.dumps({"path": "{home}/" + name, "start": start})
+
+
+def section_line(start):
+    return formats.SECTION_PREFIX + json.dumps({"start": start})
+
+
+def fake_poundsad(deliver):
+    """Stands in for nagare_host.poundsad, which downloader imports only when a job hands off."""
+    return mock.patch.dict(sys.modules, {"nagare_host.poundsad": types.SimpleNamespace(deliver=deliver)})
 
 
 def postprocess_line(postprocessor):
@@ -168,7 +183,7 @@ class DownloadTest(DownloaderTestCase):
                               progress_line("finished", 4000, 4000),
                               progress_line("downloading", 500, 1000, vcodec="none"),
                               postprocess_line("Merger"),
-                              formats.FILE_PREFIX + json.dumps("{home}/Me at the zoo [jNQXAC9IVRw].mp4")])
+                              file_line("Me at the zoo [jNQXAC9IVRw].mp4")])
         job_id = self.download(title="Me at the zoo")
         final = self.events.final(job_id)
         self.assertEqual((final["status"], final["file"], final["progress"]),
@@ -184,6 +199,113 @@ class DownloadTest(DownloaderTestCase):
         self.assertIn(f"home:{self.root / 'work' / job_id}", args)
         self.assertNotIn(str(self.root / "out"), " ".join(args))  # yt-dlp never sees the output folder
 
+    def test_whole_video_lists_its_files(self):
+        names = ["Post [1].mp4", "Post [2].mp4"]  # a multi-item post: both, in the order they came out
+        self.scenario(create=names, stdout=[file_line(name) for name in names])
+        final = self.events.final(downloader.handle_download(self.ctx, {"url": POST_URL, "mode": "video",
+                                                                        "height": 1080})["jobId"])
+        self.assertEqual((final["file"], final["files"], final["poundsad"]), ("Post [1].mp4", names, None))
+        self.assertNotIn("--download-sections", self.record()["args"])
+        self.assertEqual(self.events.of(final["id"])[0]["files"], [])
+
+    def test_clips(self):
+        work = ["Me at the zoo [jNQXAC9IVRw] 320x240 #1.25.mp4", "Me at the zoo [jNQXAC9IVRw] 320x240 #10.mp4"]
+        finished = progress_line("finished", 9, 9)
+        self.scenario(create=work, stdout=[section_line(1.25), finished, postprocess_line("Metadata"),
+                                           file_line(work[0], 1.25),
+                                           section_line(10), finished, file_line(work[1], 10)])
+        # Sent out of order: the host sorts them.
+        job_id = self.download(sections=[{"start": 10, "end": 21.25}, {"start": 1.25, "end": 5}])
+        final = self.events.final(job_id)
+        expected = ["Me at the zoo [jNQXAC9IVRw] 320x240 [clip 00m01s-00m05s].mp4",
+                    "Me at the zoo [jNQXAC9IVRw] 320x240 [clip 00m10s-00m21s].mp4"]
+        self.assertEqual((final["status"], final["file"], final["files"]), ("done", expected[0], expected))
+        self.assertEqual(sorted(path.name for path in (self.root / "out").iterdir()), expected)
+        args = self.record()["args"]
+        ranges = [args[i + 1] for i, arg in enumerate(args) if arg == "--download-sections"]
+        self.assertEqual(ranges, ["*1.25-5", "*10-21.25"])
+        self.assertIn("--force-keyframes-at-cuts", args)
+        self.assertIn("%(title).150B [%(id)s] %(resolution)s #%(section_start)s.%(ext)s", args)
+        progress = [(event["detail"], event["progress"]) for event in self.events.of(job_id)
+                    if event["stage"] == "download"]
+        self.assertEqual(progress[0], ("1/2", 0.0))
+        self.assertIn(("2/2", 0.25), progress)  # 3.75 of 15 seconds
+        self.assertNotIn(("1/2", 1.0), progress)  # the first clip is not the whole job
+
+    def test_clip_names_keep_their_tag(self):
+        # A title of 300 wide characters, as yt-dlp writes it (".150B"), and a name taken already.
+        title = "流" * 300
+        work = title.encode()[:150].decode() + " [jNQXAC9IVRw] 3840x2160 #3599.5.mp4"
+        published = title[:50] + " [jNQXAC9IVRw] 3840x2160 [clip 59m59s-1h02m03s].mp4"
+        (self.root / "out" / published).write_bytes(b"older")
+        self.scenario(create=[work], stdout=[file_line(work, 3599.5)])
+        final = self.events.final(self.download(title=title[:300], sections=[{"start": 3599.5, "end": 3723}]))
+        self.assertEqual(final["files"], [published.replace(".mp4", " (1).mp4")])
+        self.assertTrue(final["file"].endswith(" [clip 59m59s-1h02m03s] (1).mp4"))
+        self.assertEqual((self.root / "out" / published).read_bytes(), b"older")
+
+    def test_audio_clips(self):
+        self.scenario(create=["Me [x] #0.mp3"], stdout=[file_line("Me [x] #0.mp3", 0)])
+        reply = downloader.handle_download(self.ctx, {"url": VIDEO_URL, "mode": "audio",
+                                                      "sections": [{"start": 0, "end": 0.5}]})
+        self.assertEqual(self.events.final(reply["jobId"])["files"], ["Me [x] [clip 00m00s-00m00s].mp3"])
+        args = self.record()["args"]
+        self.assertEqual(args[args.index("--downloader-args") + 1], "ffmpeg_o:-b:a 256k")
+        self.assertIn("--force-keyframes-at-cuts", args)
+
+    def test_poundsad_hand_off(self):
+        names = ["Me [x] #1.mp4", "Me [x] #5.mp4"]
+        self.scenario(create=names, stdout=[file_line(names[0], 1), file_line(names[1], 5)])
+        calls = []
+
+        def deliver(ctx, job, paths, title):
+            snapshot = job.snapshot()
+            calls.append((paths, title, snapshot["status"], snapshot["files"]))
+            job.update(stage="send", detail="poundsad")
+            job.update(poundsad={"ok": True, "count": len(paths)})
+
+        with fake_poundsad(deliver):
+            job_id = self.download(title="Me at the zoo", poundsad=True,
+                                   sections=[{"start": 1, "end": 2}, {"start": 5, "end": 6}])
+            final = self.events.final(job_id)
+        files = ["Me [x] [clip 00m01s-00m02s].mp4", "Me [x] [clip 00m05s-00m06s].mp4"]
+        self.assertEqual(calls, [([self.root / "out" / name for name in files], "Me at the zoo", "running", files)])
+        self.assertEqual((final["status"], final["poundsad"]), ("done", {"ok": True, "count": 2}))
+        sending = [event for event in self.events.of(job_id) if event["stage"] == "send"]
+        self.assertEqual(sending[0]["status"], "running")  # done only after deliver returned
+
+    def test_poundsad_gets_the_title_only_when_the_user_saw_one(self):
+        self.scenario(create=["Me [x].mp4"], stdout=[file_line("Me [x].mp4")])
+        deliver = mock.Mock()
+        with fake_poundsad(deliver):
+            self.events.final(self.download(poundsad=True))
+        self.assertIsNone(deliver.call_args.args[3])  # the job shows the URL, PoundSad gets no title
+        deliver.reset_mock()
+        with fake_poundsad(deliver):
+            self.events.final(self.download(poundsad=False))
+            self.events.final(self.download())
+        deliver.assert_not_called()
+
+    def test_poundsad_cancel_while_sending(self):
+        self.scenario(create=["Me [x].mp4"], stdout=[file_line("Me [x].mp4")])
+
+        def deliver(ctx, job, paths, title):
+            ctx.jobs.cancel(job.id)
+            job.raise_if_cancelled()
+
+        with fake_poundsad(deliver):
+            final = self.events.final(self.download(poundsad=True))
+        self.assertEqual(final["status"], "canceled")
+        self.assertEqual([path.name for path in (self.root / "out").iterdir()], ["Me [x].mp4"])  # it stays
+
+    def test_poundsad_closed(self):
+        # The real hand-off, with no PoundSad listening: the job is done, the outcome says why not sent.
+        self.scenario(create=["Me [x].mp4"], stdout=[file_line("Me [x].mp4")])
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.root)}):
+            final = self.events.final(self.download(poundsad=True))
+        self.assertEqual(final["status"], "done")
+        self.assertEqual((final["poundsad"]["ok"], final["poundsad"]["error"]["code"]), (False, "POUNDSAD_CLOSED"))
+
     def test_links_planted_in_the_output_folder_are_not_followed(self):
         # Other apps may write the output folder. When yt-dlp worked there, these two links made it
         # overwrite any file (its metadata step writes "<name>.temp.mp4") and publish a private one.
@@ -195,7 +317,7 @@ class DownloadTest(DownloaderTestCase):
         out = self.root / "out"
         (out / name).symlink_to(private)
         (out / temp_name).symlink_to(victim)
-        self.scenario(create=[temp_name, name], stdout=[formats.FILE_PREFIX + json.dumps("{home}/" + name)])
+        self.scenario(create=[temp_name, name], stdout=[file_line(name)])
         final = self.events.final(self.download())
         self.assertEqual((victim.read_bytes(), private.read_bytes()), (b"victim", b"private"))
         self.assertEqual((final["status"], final["file"]), ("done", name.replace(".mp4", " (1).mp4")))
@@ -204,7 +326,7 @@ class DownloadTest(DownloaderTestCase):
 
     def test_audio_download(self):
         self.scenario(create=["Me at the zoo [jNQXAC9IVRw].opus"],
-                      stdout=[formats.FILE_PREFIX + json.dumps("{home}/Me at the zoo [jNQXAC9IVRw].opus")])
+                      stdout=[file_line("Me at the zoo [jNQXAC9IVRw].opus")])
         job_id = downloader.handle_download(self.ctx, {"url": VIDEO_URL, "mode": "audio",
                                                        "audioFormat": "opus"})["jobId"]
         self.assertEqual(self.events.final(job_id)["file"], "Me at the zoo [jNQXAC9IVRw].opus")
@@ -218,7 +340,7 @@ class DownloadTest(DownloaderTestCase):
         self.assertEqual((final["status"], final["error"]["code"]), ("error", DOWNLOAD_FAILED))
         self.assertIn("aggiorna yt-dlp", final["error"]["message"])
         # A mixed Instagram post: the video arrived, the photo item failed.
-        self.scenario(create=["Post [1].mp4"], exit=1, stdout=[formats.FILE_PREFIX + '"{home}/Post [1].mp4"'],
+        self.scenario(create=["Post [1].mp4"], exit=1, stdout=[file_line("Post [1].mp4")],
                       stderr="ERROR: [Instagram] 31000: No video formats found!\n")
         with self.assertLogs("nagare_host.downloader", "WARNING"):
             reply = downloader.handle_download(self.ctx, {"url": POST_URL, "mode": "video", "height": 1080})
@@ -227,7 +349,7 @@ class DownloadTest(DownloaderTestCase):
 
     def test_vertical_8k(self):
         name = "Short [x] 4320x7680.mp4"
-        self.scenario(create=[name], stdout=[formats.FILE_PREFIX + json.dumps("{home}/" + name)])
+        self.scenario(create=[name], stdout=[file_line(name)])
         final = self.events.final(self.download(height=7680))  # the long side of a vertical 8K video
         self.assertEqual((final["status"], final["file"]), ("done", name))
         self.assertIn("bv*[height<=7680]+ba/b[height<=7680]/wv*+ba/w", self.record()["args"])
@@ -267,6 +389,9 @@ class DownloadTest(DownloaderTestCase):
             ({"url": VIDEO_URL, "mode": "video", "height": 240, "container": "avi"}, BAD_REQUEST),
             ({"url": VIDEO_URL, "mode": "audio", "audioFormat": "ogg"}, BAD_REQUEST),
             ({"url": VIDEO_URL, "mode": "audio", "title": "t" * 301}, BAD_REQUEST),
+            ({"url": VIDEO_URL, "mode": "audio", "sections": [{"start": 0, "end": 0.4}]}, BAD_REQUEST),
+            ({"url": VIDEO_URL, "mode": "audio", "sections": {"start": 0, "end": 1}}, BAD_REQUEST),
+            ({"url": VIDEO_URL, "mode": "audio", "poundsad": "yes"}, BAD_REQUEST),
         ):
             with self.subTest(payload=payload):
                 self.assertFails(lambda: downloader.handle_download(self.ctx, payload), code)

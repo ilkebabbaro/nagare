@@ -1,5 +1,6 @@
 """Validation of request payloads: typed field getters, the media URL allowlist, safe file names."""
 
+import math
 import unicodedata
 from collections.abc import Collection
 from dataclasses import dataclass
@@ -79,6 +80,52 @@ def get_list(payload: dict, key: str, *, max_items: int, required: bool = False)
     if len(value) > max_items:
         raise _invalid(key, "ha troppi elementi")
     return value
+
+
+@dataclass(frozen=True)
+class Section:
+    """A clip of a video, in seconds from its start, rounded to the millisecond."""
+    start: float
+    end: float
+
+
+MAX_SECTIONS = 10
+MAX_SECTION_END = 86400  # seconds: 24 hours
+MIN_SECTION_LENGTH = 0.5  # seconds
+
+
+def get_sections(payload: dict, key: str) -> list[Section]:
+    """The clips of DownloadRequest.sections, sorted by start; [] means the whole video."""
+    sections = []
+    for item in get_list(payload, key, max_items=MAX_SECTIONS):
+        if not isinstance(item, dict):
+            raise _invalid(key, "deve contenere spezzoni con inizio e fine")
+        start, end = _seconds(item.get("start")), _seconds(item.get("end"))
+        if start is None or end is None:
+            raise _invalid(key, "ha un inizio o una fine non numerici")
+        if not 0 <= start < end <= MAX_SECTION_END:
+            raise _invalid(key, "ha uno spezzone fuori dalle 24 ore o che finisce prima di iniziare")
+        # Rounded again: 1.7 - 1.2 is 0.49999999999999994 as a float.
+        if round(end - start, 3) < MIN_SECTION_LENGTH:
+            raise _invalid(key, "ha uno spezzone più corto di mezzo secondo")
+        sections.append(Section(start, end))
+    sections.sort(key=lambda section: section.start)
+    # Touching clips are fine: the end of one may be the start of the next.
+    if any(after.start < before.end for before, after in zip(sections, sections[1:])):
+        raise _invalid(key, "ha spezzoni che si sovrappongono")
+    return sections
+
+
+def _seconds(value: object) -> float | None:
+    """A finite JSON number rounded to the millisecond; None for anything else, booleans included."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:  # an integer too large for a float: out of range anyway
+        return math.inf
+    # + 0.0 turns -0.0 (from -0.0001, say) into 0.0, which yt-dlp would read as negative.
+    return round(number, 3) + 0.0 if math.isfinite(number) else None
 
 
 def get_file_name(payload: dict, key: str, *, required: bool = True) -> str | None:

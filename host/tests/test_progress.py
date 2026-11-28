@@ -2,6 +2,7 @@ import json
 import unittest
 
 from nagare_host import formats, progress
+from nagare_host.validation import Section
 
 
 def download_line(fields, vcodec="avc1.4D400C", index=None, count=None):
@@ -62,15 +63,59 @@ class YtDlpProgressTest(unittest.TestCase):
                      ""):
             with self.subTest(line=line):
                 self.assertIsNone(progress.parse_progress(line))
-                self.assertIsNone(progress.parse_final_path(line))
+                self.assertIsNone(progress.parse_final_file(line))
 
-    def test_final_path(self):
-        self.assertEqual(progress.parse_final_path(formats.FILE_PREFIX + '"/out/Me at the zoo [x].mp4"'),
-                         "/out/Me at the zoo [x].mp4")
-        self.assertEqual(progress.parse_final_path(formats.FILE_PREFIX + '"/out/\\u6d41 [x].mp3"'),
-                         "/out/流 [x].mp3")
-        self.assertIsNone(progress.parse_final_path(formats.FILE_PREFIX + "NA"))
-        self.assertIsNone(progress.parse_final_path(formats.FILE_PREFIX + '""'))
+    def test_final_file(self):
+        self.assertEqual(progress.parse_final_file(file_line("/out/Me at the zoo [x].mp4")),
+                         progress.FinalFile("/out/Me at the zoo [x].mp4", None))
+        self.assertEqual(progress.parse_final_file(formats.FILE_PREFIX + '{"path": "/out/\\u6d41 [x].mp3"}'),
+                         progress.FinalFile("/out/流 [x].mp3", None))
+        self.assertEqual(progress.parse_final_file(file_line("/out/Me #1.25.mp4", 1.25)),
+                         progress.FinalFile("/out/Me #1.25.mp4", 1.25))
+        for bad in ("NA", '""', '"/out/x.mp4"', '{"path": ""}', '{"path": null}', '{"start": 1}'):
+            with self.subTest(bad=bad):
+                self.assertIsNone(progress.parse_final_file(formats.FILE_PREFIX + bad))
+
+
+class SectionProgressTest(unittest.TestCase):
+    def test_moves_from_clip_to_clip_by_length(self):
+        clips = progress.SectionProgress([Section(1.25, 5.0), Section(10.0, 21.25)])  # 3.75 s + 11.25 s
+        finished = download_line({"status": "finished", "downloaded_bytes": 9, "total_bytes": 9})
+        lines = [section_line(1.25), finished, postprocess_line("Metadata"),
+                 section_line(10), finished, postprocess_line("MoveFiles")]
+        self.assertEqual([clips.feed(line) for line in lines], [
+            progress.Progress("download", "1/2", 0.0, None, None),
+            progress.Progress("download", "1/2", 0.25, None, None),
+            progress.Progress("postprocess", "1/2", 0.25, None, None),
+            progress.Progress("download", "2/2", 0.25, None, None),
+            progress.Progress("download", "2/2", 1.0, None, None),
+            progress.Progress("postprocess", "2/2", 1.0, None, None),
+        ])
+        self.assertEqual(clips.feed(finished).progress, 1.0)  # a repeated line counts once
+
+    def test_finds_the_clip_of_a_file(self):
+        clips = progress.SectionProgress([Section(0.0, 0.5), Section(83.4, 130.9)])
+        self.assertEqual(clips.find(83.4), Section(83.4, 130.9))
+        self.assertEqual(clips.find(83.4000001), Section(83.4, 130.9))  # yt-dlp's own float
+        self.assertEqual(clips.find(0), Section(0.0, 0.5))
+        self.assertIsNone(clips.find(83.5))
+        self.assertIsNone(clips.find(None))
+
+    def test_lines_before_any_clip_and_unknown_clips(self):
+        clips = progress.SectionProgress([Section(1.0, 2.0)])
+        unknown = [section_line(None), section_line(7), formats.SECTION_PREFIX + "{bad", "[info] x"]
+        self.assertEqual([clips.feed(line) for line in unknown], [None] * 4)
+        # Without a known clip a line keeps its own fields, as for a whole video.
+        line = download_line({"status": "downloading", "downloaded_bytes": 1, "total_bytes": 4})
+        self.assertEqual(clips.feed(line), progress.parse_progress(line))
+
+
+def file_line(path, start=None):
+    return formats.FILE_PREFIX + json.dumps({"path": path, "start": start})
+
+
+def section_line(start):
+    return formats.SECTION_PREFIX + json.dumps({"start": start})
 
 
 class FfmpegProgressTest(unittest.TestCase):

@@ -18,9 +18,9 @@ KINDS = ("download", "convert")
 QUEUED, RUNNING, DONE, ERROR, CANCELED = "queued", "running", "done", "error", "canceled"
 FINAL_STATUSES = (DONE, ERROR, CANCELED)
 
-_FIELDS = frozenset({"title", "stage", "detail", "progress", "speed", "eta", "file"})
+_FIELDS = frozenset({"title", "stage", "detail", "progress", "speed", "eta", "file", "files", "poundsad"})
 # Changes the UI must show at once; progress, speed and eta are throttled.
-_IMMEDIATE_FIELDS = frozenset({"title", "stage", "detail", "file"})
+_IMMEDIATE_FIELDS = frozenset({"title", "stage", "detail", "file", "files", "poundsad"})
 EVENT_INTERVAL = 0.25  # seconds: at most 4 progress events per second per job
 SHUTDOWN_GRACE = 1.0  # seconds: Chromium kills the host 2 s after closing the pipe
 
@@ -35,7 +35,8 @@ class Job:
         self._emit = emit
         self._lock = threading.Lock()
         self._state = {"title": title, "status": status, "stage": None, "detail": None,
-                       "progress": None, "speed": None, "eta": None, "file": None, "error": None}
+                       "progress": None, "speed": None, "eta": None, "file": None, "files": [],
+                       "poundsad": None, "error": None}
         self._created_at = self._updated_at = _now_ms()
         self._last_event = 0.0
         self._cancelled = False
@@ -48,6 +49,8 @@ class Job:
         unknown = changes.keys() - _FIELDS
         if unknown:
             raise ValueError(f"unknown job fields: {', '.join(sorted(unknown))}")
+        if "files" in changes:
+            changes["files"] = list(changes["files"])  # snapshots share it: never the caller's list
         with self._lock:
             if self._state["status"] in FINAL_STATUSES:
                 return  # a late progress line must not reopen a finished job

@@ -15,7 +15,7 @@ from .jobs import Job
 from .progress import FfmpegProgress, float_or_none
 from .publish import publish
 from .uploads import Upload, base64_length
-from .validation import get_enum, get_int, get_str, safe_filename
+from .validation import get_bool, get_enum, get_int, get_str, safe_filename
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +34,7 @@ def handle_begin(ctx: Context, payload: dict) -> dict:
     size = get_int(payload, "size", min_value=1, max_value=2**63 - 1)
     target = get_enum(payload, "target", presets.TARGETS)
     quality = get_enum(payload, "quality", presets.QUALITIES, required=False, default="high")
+    poundsad = get_bool(payload, "poundsad")
     limits = ctx.config.limits
     if size > limits.max_upload_bytes:
         raise HostError(TOO_LARGE, f"Il file supera il limite di {limits.max_upload_bytes // 1024**3} GiB.")
@@ -48,7 +49,7 @@ def handle_begin(ctx: Context, payload: dict) -> dict:
         upload.discard()
         raise
     job.add_cleanup(upload.discard)
-    job.data.update(upload=upload, name=name, target=target, quality=quality)
+    job.data.update(upload=upload, name=name, target=target, quality=quality, poundsad=poundsad)
     job.update(stage="upload", progress=0.0)
     idle = limits.upload_idle_seconds
     upload.watch(idle, lambda: ctx.jobs.fail(
@@ -157,9 +158,13 @@ def _convert(ctx: Context, job: Job) -> None:
     if partial.stat().st_size >= limit:
         raise HostError(NO_SPACE, "Spazio su disco insufficiente: il file convertito sarebbe troppo grande.")
 
-    final = publish(partial, ctx.config.output_dir, f"{Path(job.data['name']).stem}.{target}")
+    stem = Path(job.data["name"]).stem
+    final = publish(partial, ctx.config.output_dir, f"{stem}.{target}")
     job.data["path"] = str(final)
-    job.update(progress=1.0, file=final.name)
+    job.update(progress=1.0, file=final.name, files=[final.name])
+    if job.data["poundsad"]:
+        from .poundsad import deliver  # here: a broken PoundSad module breaks only the hand-off
+        deliver(ctx, job, [final], stem)
 
 
 def _output_limit(config: Config) -> int:

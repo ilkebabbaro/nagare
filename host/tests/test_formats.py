@@ -5,7 +5,7 @@ from pathlib import Path
 from nagare_host import formats
 from nagare_host.errors import UNSUPPORTED_URL, HostError
 from nagare_host.tools import JsRuntime
-from nagare_host.validation import MediaUrl, validate_media_url
+from nagare_host.validation import MediaUrl, Section, validate_media_url
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -229,6 +229,61 @@ class ArgumentsTest(unittest.TestCase):
         self.assertIn("--no-quiet", args)  # --print would otherwise imply --quiet
         templates = [args[i + 1] for i, arg in enumerate(args) if arg == "--progress-template"]
         self.assertEqual(templates, [formats.DOWNLOAD_TEMPLATE, formats.POSTPROCESS_TEMPLATE])
+
+    def test_clips(self):
+        sections = [Section(0.0, 4.5), Section(83.4, 130.9), Section(3600.125, 3723.0)]
+        selection = formats.video_selection(240, "mp4", clips=True)
+        args = formats.download_args(["yt-dlp"], "https://youtu.be/x", selection, job_dir=Path("/work/j1"),
+                                     sections=sections)
+        ranges = [args[i + 1] for i, arg in enumerate(args) if arg == "--download-sections"]
+        self.assertEqual(ranges, ["*0-4.5", "*83.4-130.9", "*3600.125-3723"])  # plain decimals for yt-dlp
+        self.assertIn("--force-keyframes-at-cuts", args)
+        prints = [args[i + 1] for i, arg in enumerate(args) if arg == "--print"]
+        self.assertEqual(prints, [formats.SECTION_TEMPLATE, formats.FILE_TEMPLATE])
+        self.assertEqual(args[-2:], ["--", "https://youtu.be/x"])
+        self.assertEqual(args[args.index("-o") + 1],
+                         "%(title).150B [%(id)s] %(resolution)s #%(section_start)s.%(ext)s")
+        whole = formats.download_args(["yt-dlp"], "https://youtu.be/x", ["-f", "ba/b"], job_dir=Path("/w"))
+        for option in ("--download-sections", "--force-keyframes-at-cuts", formats.SECTION_TEMPLATE):
+            self.assertNotIn(option, whole)
+
+    def test_audio_clips_are_re_encoded_at_a_high_bitrate(self):
+        self.assertEqual(formats.audio_selection("mp3", clips=True), [
+            "-f", "ba[acodec^=mp3]/ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0",
+            "--downloader-args", "ffmpeg_o:-b:a 256k", "-o", "%(title).150B [%(id)s] #%(section_start)s.%(ext)s"])
+        self.assertNotIn("--downloader-args", formats.video_selection(720, "mkv", clips=True))
+
+    def test_clip_name(self):
+        cases = {
+            ("Me at the zoo [jNQXAC9IVRw] 640x360 #1.25.mp4", 1.25, 5.999):
+                "Me at the zoo [jNQXAC9IVRw] 640x360 [clip 00m01s-00m05s].mp4",
+            ("Me [x] #83.4.mp3", 83.4, 130.9): "Me [x] [clip 01m23s-02m10s].mp3",
+            ("Live #1 [x] 1920x1080 #3599.5.mkv", 3599.5, 3723.0):
+                "Live #1 [x] 1920x1080 [clip 59m59s-1h02m03s].mkv",
+            ("Day [x] #0.m4a", 0.0, 86400.0): "Day [x] [clip 00m00s-24h00m00s].m4a",
+            ("no marker [x].opus", 2.0, 3.0): "no marker [x] [clip 00m02s-00m03s].opus",
+        }
+        for (name, start, end), expected in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(formats.clip_name(name, Section(start, end)), expected)
+
+    def test_a_long_title_gives_way_to_the_clip_tag(self):
+        tag = " [clip 59m59s-1h02m03s].mp4"
+        name = formats.clip_name("流" * 300 + " [x] 1920x1080 #3599.5.mp4", Section(3599.5, 3723.0))
+        self.assertTrue(name.endswith("流" + tag), name)
+        self.assertLessEqual(len(name.encode("utf-8")), formats.MAX_CLIP_NAME_BYTES)
+        self.assertEqual(name.encode("utf-8").decode("utf-8"), name)  # cut on a character boundary
+        # What yt-dlp really writes (".150B" titles) keeps all of it.
+        title = "流" * 50
+        self.assertEqual(formats.clip_name(f"{title} [jNQXAC9IVRw] 3840x2160 #1.25.mp4", Section(1.25, 5.0)),
+                         f"{title} [jNQXAC9IVRw] 3840x2160 [clip 00m01s-00m05s].mp4")
+
+    def test_clip_timestamp(self):
+        cases = {0: "00m00s", 59.999: "00m59s", 60: "01m00s", 83.9: "01m23s", 3599.999: "59m59s",
+                 3600: "1h00m00s", 3723.5: "1h02m03s", 36000: "10h00m00s", 86400: "24h00m00s"}
+        for seconds, expected in cases.items():
+            with self.subTest(seconds=seconds):
+                self.assertEqual(formats.clip_timestamp(seconds), expected)
 
 
 if __name__ == "__main__":

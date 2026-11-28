@@ -9,7 +9,7 @@ from nagare_host.errors import INTERNAL, INTERNAL_MESSAGE, NOT_FOUND, UPLOAD_INV
 from nagare_host.jobs import EVENT_INTERVAL, FINAL_STATUSES, JobManager
 
 JOB_KEYS = ["id", "kind", "title", "status", "stage", "detail", "progress", "speed", "eta",
-            "file", "error", "createdAt", "updatedAt"]
+            "file", "files", "poundsad", "error", "createdAt", "updatedAt"]
 
 
 class Recorder:
@@ -82,6 +82,22 @@ class JobStateTest(JobsTestCase):
         self.assertEqual([(e["stage"], e["detail"], e["progress"]) for e in events[1:]],
                          [("download", "video", None), ("download", "video", 0.3), ("download", "audio", 0.3)])
         self.assertEqual(job.snapshot()["speed"], 1000)
+
+    def test_files_and_poundsad(self):
+        job = self.manager.create("download", "x")
+        self.assertEqual((job.snapshot()["files"], job.snapshot()["poundsad"]), ([], None))
+        job.update(progress=0.1)  # throttled: the next ones must still go out at once
+        names = ["a [clip 00m01s-00m02s].mp4", "a [clip 00m05s-00m06s].mp4"]
+        job.update(file=names[0], files=names)
+        names.append("changed later by the caller")
+        job.update(poundsad={"ok": False, "error": {"code": "POUNDSAD_CLOSED", "message": "PoundSad è chiuso."}})
+        events = self.events.events(job)
+        self.assertEqual([(e["files"], e["poundsad"]) for e in events[-2:]], [
+            (names[:2], None),
+            (names[:2], {"ok": False, "error": {"code": "POUNDSAD_CLOSED", "message": "PoundSad è chiuso."}})])
+        self.assertEqual(job.snapshot()["files"], names[:2])
+        job.update(files=tuple(names[:2]))  # the same list: no event
+        self.assertEqual(len(self.events.events(job)), len(events))
 
     def test_update_rejects_unknown_fields(self):
         job = self.manager.create("download", "x")

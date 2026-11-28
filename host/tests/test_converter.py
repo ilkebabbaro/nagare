@@ -3,9 +3,11 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -69,8 +71,9 @@ class ConverterTestCase(unittest.TestCase):
                       ffprobe=Tool(FFPROBE or "/missing/ffprobe", None), js_runtime=None)
         self.ctx = Context(config, tools, jobs)
 
-    def begin(self, name="clip.mkv", size=100, target="mp4", quality="medium"):
-        return converter.handle_begin(self.ctx, {"name": name, "size": size, "target": target, "quality": quality})
+    def begin(self, name="clip.mkv", size=100, target="mp4", quality="medium", **extra):
+        return converter.handle_begin(self.ctx, {"name": name, "size": size, "target": target, "quality": quality,
+                                                 **extra})
 
     def upload(self, data, **begin_fields):
         begun = self.begin(size=len(data), **begin_fields)
@@ -166,6 +169,28 @@ class ConversionTest(ConverterTestCase):
         self.assertIn("queued", statuses)  # commit hands the job to the convert pool
         self.assertEqual((second["stage"], second["progress"]), ("convert", 1.0))
 
+    def test_files_and_poundsad_hand_off(self):
+        final = self.convert(self.inputs / "clip.mkv", "mp3")
+        self.assertEqual((final["file"], final["files"], final["poundsad"]), ("clip.mp3", ["clip.mp3"], None))
+        calls = []
+
+        def deliver(ctx, job, paths, title):
+            calls.append((paths, title, job.snapshot()["status"], job.snapshot()["files"]))
+            job.update(stage="send", detail="poundsad")
+            job.update(poundsad={"ok": True, "count": 1})
+
+        fake = types.SimpleNamespace(deliver=deliver)
+        with mock.patch.dict(sys.modules, {"nagare_host.poundsad": fake}):
+            job_id = self.upload((self.inputs / "clip.mkv").read_bytes(), name="My clip.v2.mkv", target="mp3",
+                                 poundsad=True)
+            converter.handle_commit(self.ctx, {"jobId": job_id})
+            final = self.events.final(job_id)
+        # The title PoundSad gets is the source name without its extension.
+        self.assertEqual(calls, [([self.root / "out" / "My clip.v2.mp3"], "My clip.v2", "running",
+                                   ["My clip.v2.mp3"])])
+        self.assertEqual((final["status"], final["stage"], final["poundsad"]),
+                         ("done", "send", {"ok": True, "count": 1}))
+
     def test_stray_requests_after_the_commit_leave_the_conversion_alone(self):
         data = (self.inputs / "clip.mkv").read_bytes()
         job_id = self.upload(data, name="clip.mkv", target="mkv")
@@ -259,6 +284,7 @@ class UploadHandlersTest(ConverterTestCase):
         self.assertFails(lambda: self.begin(size=0), BAD_REQUEST)
         self.assertFails(lambda: self.begin(target="gif"), BAD_REQUEST)
         self.assertFails(lambda: self.begin(quality="best"), BAD_REQUEST)
+        self.assertFails(lambda: self.begin(poundsad=1), BAD_REQUEST)
         with mock.patch.object(converter.shutil, "disk_usage", return_value=mock.Mock(free=10**6)):
             self.assertFails(lambda: self.begin(size=10**6), NO_SPACE)
         self.assertEqual(list((self.root / "work").iterdir()), [])

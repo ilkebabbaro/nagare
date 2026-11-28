@@ -1,40 +1,116 @@
 # Nagare 流れ
 
-Estensione per **Opera**, **Chrome**, **Edge**, **Brave** e **Firefox** su Linux che scarica video e
-audio da **YouTube** e **Instagram**, nelle risoluzioni che ogni video offre davvero, e converte i
-tuoi file nei formati audio e video classici. L'estensione è solo l'interfaccia: il lavoro lo fa un
-piccolo **componente locale** in Python che usa [yt-dlp](https://github.com/yt-dlp/yt-dlp) e
-[ffmpeg](https://ffmpeg.org). Tutto resta sul tuo computer.
+**Scarica video e audio da YouTube e Instagram con un clic, direttamente dal browser, e converti i
+tuoi file nei formati audio e video più comuni. Tutto in locale, senza server esterni.**
 
-## Funzioni
+Nagare (流れ, «flusso» in giapponese) è un'estensione per **Opera**, **Chrome**, **Edge**, **Brave**
+e **Firefox** su **Linux**. Apri un video, fai clic sull'icona, scegli risoluzione e formato: il file
+finisce nella tua cartella Download. Funziona anche con i browser installati come **Flatpak**, senza
+allentare la sandbox.
 
-- **Video**: tutte le risoluzioni disponibili, dalla più alta (fino all'8K, con gli fps reali).
-  MP4 per la massima compatibilità (H.264 + AAC quando esistono) o MKV per la massima qualità.
-- **Audio**: MP3, M4A, Opus, FLAC o WAV, sempre alla qualità migliore.
-- **Instagram**: post, reel e storie; i post con più contenuti vengono scaricati tutti.
-- **Convertitore**: file dal computer (fino a 8 GiB) in MP4, MKV, WebM, MOV, AVI, MP3, M4A, OGG,
-  Opus, FLAC o WAV, con qualità alta, media o bassa.
-- Fino a tre download insieme, avanzamento visibile anche chiudendo e riaprendo il popup.
-- Interfaccia minimale, tema chiaro e scuro.
+## Indice
 
-## Browser supportati
+- [Cosa fa](#cosa-fa)
+- [Come funziona](#come-funziona)
+- [Stato del progetto](#stato-del-progetto)
+- [Avvio rapido](#avvio-rapido)
+- [Requisiti](#requisiti)
+- [Installazione](#installazione)
+- [Caricare l'estensione](#caricare-lestensione)
+- [Uso](#uso)
+- [Dove finiscono i file](#dove-finiscono-i-file)
+- [Aggiornare](#aggiornare)
+- [Disinstallazione](#disinstallazione)
+- [Pacchetti per la distribuzione](#pacchetti-per-la-distribuzione)
+- [Sicurezza e privacy](#sicurezza-e-privacy)
+- [Risoluzione dei problemi](#risoluzione-dei-problemi)
+- [Sviluppo](#sviluppo)
+- [Diritto d'autore e termini d'uso](#diritto-dautore-e-termini-duso)
+- [Licenza](#licenza)
 
-| Browser | Nativo | Flatpak | Note |
+## Cosa fa
+
+- **Video da YouTube e Instagram** in tutte le risoluzioni che il video offre davvero, dalla più alta
+  (fino all'8K, con gli fps reali). Due formati: **MP4** per la massima compatibilità (H.264 + AAC
+  quando esistono) o **MKV** per la massima qualità.
+- **Solo audio** in MP3, M4A, Opus, FLAC o WAV, sempre alla qualità migliore disponibile.
+- **Instagram**: post, reel e storie. Dei post con più foto o video scarica tutto il contenuto.
+- **Convertitore di file locali**: trascini un file dal computer (fino a 8 GiB) e lo converti in MP4,
+  MKV, WebM, MOV, AVI, MP3, M4A, OGG, Opus, FLAC o WAV, con qualità alta, media o bassa.
+- **Fino a tre download insieme**. L'avanzamento resta visibile anche se chiudi e riapri il popup.
+- Interfaccia minimale in italiano, con tema chiaro e scuro.
+
+Playlist e canali interi non sono supportati: si scarica un contenuto alla volta.
+
+## Come funziona
+
+Un'estensione del browser, da sola, non può avviare programmi sul computer, e non può scaricare e
+unire i flussi audio e video che YouTube serve separati. Per questo Nagare è fatta di due parti:
+
+1. **L'estensione** è solo l'interfaccia: il popup, la pagina del convertitore e un service worker
+   che fa da tramite.
+2. **Il componente locale** è un piccolo programma Python, senza dipendenze esterne, che gira sul tuo
+   computer e fa il lavoro vero con due strumenti open source affermati:
+   [yt-dlp](https://github.com/yt-dlp/yt-dlp) per analizzare e scaricare i video, e
+   [ffmpeg](https://ffmpeg.org) per unire e convertire i file.
+
+Le due parti si parlano con il **native messaging**, il meccanismo standard dei browser per
+collegare un'estensione a un programma locale autorizzato. Il browser avvia il componente solo quando
+serve e lo collega solo a Nagare.
+
+```
+popup · convertitore ──▶ service worker ──native messaging──▶ componente locale (Python)
+                                                                ├─ yt-dlp  analisi e download
+                                                                └─ ffmpeg  unione e conversione
+```
+
+**Con i browser Flatpak** c'è un passaggio in più. La sandbox non contiene yt-dlp e ffmpeg, quindi
+il componente locale non può girare lì dentro. Nella sandbox gira solo `relay.py`, poche righe che
+inoltrano i messaggi a un socket UNIX. Fuori dalla sandbox, systemd avvia il componente locale a ogni
+connessione: stdin/stdout ⇄ socket UNIX ⇄ systemd. La sandbox resta intatta e non serve
+`flatpak-spawn --host`.
+
+I dettagli sono in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (componenti, trasporto, sicurezza,
+moduli) e in [docs/PROTOCOL.md](docs/PROTOCOL.md) (messaggi, errori e limiti).
+
+## Stato del progetto
+
+Versione **1.0.0**. Il componente locale ha una suite di test automatici
+(`python3 -m unittest discover -s host/tests -t host`).
+
+| Browser | Nativo | Flatpak | Provato su un sistema reale |
 |---|---|---|---|
-| Opera | ✓ | `com.opera.Opera` | provato con Opera Flatpak 140 su Bazzite (Fedora Atomic 45, KDE Plasma) |
-| Chrome | ✓ | `com.google.Chrome` | |
-| Edge | ✓ | `com.microsoft.Edge` | |
-| Brave | ✓ | `com.brave.Browser` | |
-| Firefox | ✓ | `org.mozilla.firefox` | variante dell'estensione da creare (vedi [Pacchetti](#pacchetti)); Flatpak sperimentale |
+| Opera | ✓ | `com.opera.Opera` | sì: Opera Flatpak 140 su Bazzite (Fedora Atomic, KDE Plasma) |
+| Brave | ✓ | `com.brave.Browser` | sì: Brave Flatpak e prova completa in Brave headless |
+| Chrome | ✓ | `com.google.Chrome` | non ancora |
+| Edge | ✓ | `com.microsoft.Edge` | non ancora |
+| Firefox | ✓ | `org.mozilla.firefox` | non ancora; il supporto Flatpak è sperimentale |
 
-I quattro browser Chromium usano la stessa estensione con lo stesso ID
-(`hlbbcidimcckbmfhipljpeilkpibgaoc`, fissato dalla chiave pubblica in `extension/manifest.json`);
+Chrome ed Edge usano la stessa estensione e lo stesso meccanismo di Opera e Brave, quindi dovrebbero
+funzionare, ma nessuno li ha ancora provati. Segnalazioni e correzioni sono benvenute.
+
+I quattro browser Chromium condividono lo stesso ID di estensione
+(`hlbbcidimcckbmfhipljpeilkpibgaoc`, fissato dalla chiave pubblica in `extension/manifest.json`).
 Firefox ha un proprio ID (`{3da2637c-4642-4243-9707-7aa5f11a6a36}`). `python3 tools/extension-id.py`
 stampa il primo, con `--gecko` il secondo.
 
+## Avvio rapido
+
+```sh
+git clone https://github.com/ilkebabbaro/nagare.git
+cd nagare
+bash install/install.sh
+```
+
+Poi apri la pagina delle estensioni del browser, attiva la **modalità sviluppatore** e carica la
+cartella `extension` come estensione decompressa (vedi [Caricare l'estensione](#caricare-lestensione)).
+Apri un video di YouTube e fai clic sull'icona di Nagare.
+
+La cartella clonata va tenuta dov'è: il browser carica l'estensione da lì.
+
 ## Requisiti
 
-- Linux con almeno uno dei browser qui sopra, nativo o Flatpak.
+- Linux con almeno uno dei browser supportati, nativo o Flatpak.
 - Python 3.11 o più recente.
 - ffmpeg e ffprobe:
 
@@ -44,21 +120,21 @@ stampa il primo, con `--gecko` il secondo.
   | Fedora | `sudo dnf install ffmpeg-free` |
   | Debian / Ubuntu | `sudo apt install ffmpeg` |
 
-- yt-dlp e [deno](https://deno.com) (YouTube richiede un runtime JavaScript): se mancano,
-  l'installer propone di scaricare le release ufficiali e ne verifica lo SHA-256.
+- yt-dlp e [deno](https://deno.com) (YouTube richiede un runtime JavaScript). Se mancano, l'installer
+  propone di scaricare le release ufficiali e ne verifica lo SHA-256.
 - Solo per i browser Flatpak: systemd con il gestore utente attivo (`systemctl --user`).
 
 ## Installazione
 
-Dalla cartella del progetto (o di un [pacchetto](#pacchetti) estratto):
+Dalla cartella del progetto (o da un [pacchetto](#pacchetti-per-la-distribuzione) estratto):
 
 ```sh
 bash install/install.sh
 ```
 
-Lo script controlla i requisiti, installa il componente locale e lo collega ai browser trovati. Scrive
-tutto nella tua home, non usa mai `sudo` e mostra ogni comando che modifica il sistema. Rieseguirlo
-aggiorna l'installazione e mantiene i browser configurati in precedenza.
+Lo script controlla i requisiti, installa il componente locale e lo collega ai browser che trova.
+Scrive tutto nella tua home, non usa mai `sudo` e mostra ogni comando che modifica il sistema.
+Rieseguirlo aggiorna l'installazione e mantiene i browser configurati in precedenza.
 
 | Opzione | Effetto |
 |---|---|
@@ -93,7 +169,7 @@ bloccano i `.crx` non firmati da Google: la cartella decompressa è il modo prev
 quello fisso.
 
 **Firefox.** Serve la variante per Firefox, che si trova nel pacchetto di Firefox (vedi
-[Pacchetti](#pacchetti)).
+[Pacchetti per la distribuzione](#pacchetti-per-la-distribuzione)).
 
 - **Prova temporanea**: apri `about:debugging#/runtime/this-firefox`, scegli **Carica componente
   aggiuntivo temporaneo…** e seleziona `extension/manifest.json` del pacchetto. Firefox la rimuove
@@ -102,18 +178,16 @@ quello fisso.
   l'`.xpi` del pacchetto su [addons.mozilla.org](https://addons.mozilla.org/developers/) scegliendo
   la distribuzione «non in elenco» (la firma è automatica), poi apri il file firmato con Firefox.
 
-**Browser Flatpak.** La sandbox di solito non vede la cartella del progetto: per ogni browser
-Flatpak l'installer chiede di consentire la sola lettura dell'estensione, con
+**Browser Flatpak.** La sandbox di solito non vede la cartella del progetto. Per ogni browser
+Flatpak l'installer chiede di consentire la sola lettura della cartella dell'estensione, con
 
 ```sh
 flatpak override --user --filesystem=<progetto>/extension:ro <app>
 ```
 
-Il permesso vale dal successivo avvio del browser. Per il resto non servono permessi aggiuntivi:
-nella sandbox gira solo `relay.py`, con il Python del runtime Flatpak, che inoltra i messaggi a un
-socket nella cartella dati del browser. Fuori dalla sandbox systemd avvia il componente locale a ogni
-connessione. Opera Flatpak è un pacchetto della comunità su Flathub, non ufficiale; il supporto di
-Firefox Flatpak è sperimentale e non ancora provato.
+Il permesso vale dal successivo avvio del browser. Non servono altri permessi: nella sandbox gira
+solo `relay.py`, con il Python del runtime Flatpak (vedi [Come funziona](#come-funziona)). Opera
+Flatpak è un pacchetto della comunità su Flathub, non ufficiale.
 
 ## Uso
 
@@ -122,19 +196,18 @@ Firefox Flatpak è sperimentale e non ancora provato.
   **Scarica**. L'avanzamento compare in **Attività**.
 - **Audio**: scegli **Audio** e il formato.
 - **Instagram**: la prima volta scegli **Consenti accesso**. Il browser chiede due permessi
-  facoltativi (cookie e `instagram.com`) e Nagare usa la sessione con cui hai fatto l'accesso a
+  facoltativi (cookie e `instagram.com`), e Nagare usa la sessione con cui hai fatto l'accesso a
   Instagram in quel browser.
 - **Convertitore**: dal popup apri **Convertitore**, trascina i file o scegli **Scegli dal computer**,
   imposta formato e qualità e premi **Converti**.
 
-Playlist e canali non sono supportati: si scarica un contenuto alla volta.
-
 ## Dove finiscono i file
 
-In `~/Scaricati/Nagare` (la cartella Download del tuo sistema, sottocartella `Nagare`). Nagare non
-sovrascrive mai un file esistente. **Mostra nella cartella** e **Apri** aprono il gestore file.
+In `~/Scaricati/Nagare`, cioè la sottocartella `Nagare` della cartella Download del tuo sistema.
+Nagare non sovrascrive mai un file esistente. **Mostra nella cartella** e **Apri** aprono il gestore
+file.
 
-Per usare un'altra cartella aggiungi `outputDir` (percorso assoluto) a `~/.config/nagare/host.json`:
+Per usare un'altra cartella, aggiungi `outputDir` (percorso assoluto) a `~/.config/nagare/host.json`:
 
 ```json
 { "outputDir": "/home/utente/Video/Nagare", "tools": { "…": "…" } }
@@ -142,18 +215,18 @@ Per usare un'altra cartella aggiungi `outputDir` (percorso assoluto) a `~/.confi
 
 L'installer aggiorna solo la parte `tools` e lascia il resto com'è.
 
-## Aggiornare yt-dlp
+## Aggiornare
 
-YouTube cambia spesso: quando i download iniziano a fallire, aggiorna yt-dlp.
+**yt-dlp.** YouTube cambia spesso: quando i download iniziano a fallire, aggiorna yt-dlp.
 
 - Copia scaricata dall'installer: pulsante **Aggiorna** accanto a yt-dlp nel popup, oppure
   `~/.local/share/nagare/bin/yt-dlp -U`.
 - yt-dlp di sistema: con il suo gestore di pacchetti (ad esempio `brew upgrade yt-dlp`).
 
-deno scaricato dall'installer si aggiorna con `~/.local/share/nagare/bin/deno upgrade`.
+**deno** scaricato dall'installer: `~/.local/share/nagare/bin/deno upgrade`.
 
-Per aggiornare Nagare stesso: aggiorna la cartella del progetto (o estrai il nuovo pacchetto),
-riesegui `bash install/install.sh` e ricarica l'estensione dalla pagina delle estensioni del browser.
+**Nagare.** Aggiorna la cartella del progetto (`git pull`, o estrai il nuovo pacchetto), riesegui
+`bash install/install.sh` e ricarica l'estensione dalla pagina delle estensioni del browser.
 
 ## Disinstallazione
 
@@ -165,9 +238,9 @@ Rimuove Nagare da **tutti** i browser: componente locale, manifest, relay, unit�
 privati, configurazione, cache e i permessi Flatpak concessi dall'installer. I file scaricati e
 convertiti restano dove sono. Poi rimuovi l'estensione dalla pagina delle estensioni di ogni browser.
 
-## Pacchetti
+## Pacchetti per la distribuzione
 
-Per distribuire Nagare senza il repository:
+Per dare Nagare a qualcuno senza il repository:
 
 ```sh
 python3 tools/build-dist.py
@@ -183,25 +256,9 @@ stessa versione dà gli stessi byte (`SOURCE_DATE_EPOCH` imposta la data dei fil
 
 Chi riceve un archivio:
 
-1. lo estrae dove vuole tenerlo (il browser carica l'estensione da lì: non va spostato dopo);
+1. lo estrae dove vuole tenerlo (il browser carica l'estensione da lì, quindi non va spostato dopo);
 2. dalla cartella estratta esegue `bash install/install.sh`, che configura il browser del pacchetto;
 3. carica l'estensione come descritto in [Caricare l'estensione](#caricare-lestensione).
-
-## Architettura in breve
-
-```
-popup · convertitore ──▶ service worker ──native messaging──▶ componente locale (Python)
-                                                                ├─ yt-dlp  analisi e download
-                                                                └─ ffmpeg  unione e conversione
-```
-
-Le pagine dell'estensione parlano solo con il service worker, che è l'unico a comunicare con il
-componente locale. Con un browser Flatpak in mezzo c'è il relay: stdin/stdout ⇄ socket UNIX ⇄
-systemd.
-
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): componenti, trasporto, browser, sicurezza, moduli.
-- [docs/PROTOCOL.md](docs/PROTOCOL.md): messaggi, errori e limiti.
-- [docs/DESIGN.md](docs/DESIGN.md): linguaggio visivo.
 
 ## Sicurezza e privacy
 
@@ -243,21 +300,15 @@ systemd.
   Nagare.»**: accedi a instagram.com nel browser, poi nel popup scegli **Consenti accesso** e
   conferma i due permessi.
 - **YouTube chiede l'accesso** (video con limite d'età o verifica anti-bot): Nagare non usa mai i
-  cookie per YouTube, quindi i video con limite d'età non si scaricano; dopo una verifica anti-bot
+  cookie per YouTube, quindi i video con limite d'età non si scaricano. Dopo una verifica anti-bot
   riprova più tardi.
-- **Errori o formati mancanti su YouTube**: aggiorna yt-dlp (vedi sopra) e verifica che il popup non
-  segnali l'assenza di un runtime JavaScript.
+- **Errori o formati mancanti su YouTube**: aggiorna yt-dlp (vedi [Aggiornare](#aggiornare)) e
+  verifica che il popup non segnali l'assenza di un runtime JavaScript.
 - **Log**:
   - Browser Flatpak: `journalctl --user -u 'nagare-host@*'`.
   - Browser nativo: avvialo da un terminale (ad esempio `opera`, `google-chrome` o `firefox`) e
     leggi l'output. Un browser Flatpak si avvia con `flatpak run <app>`: lì compaiono anche i
     messaggi di `relay.py`.
-
-## Diritto d'autore e termini d'uso
-
-Usa Nagare solo per contenuti che hai il diritto di scaricare: i tuoi, quelli con licenza che lo
-permette o quelli che la legge del tuo paese ti consente di copiare. Rispetta il diritto d'autore e
-i termini di servizio di YouTube e Instagram. Nagare non aggira protezioni DRM.
 
 ## Sviluppo
 
@@ -271,11 +322,29 @@ docs/        architettura, protocollo e design: il contratto tra i moduli
 ```
 
 - Test del componente locale: `python3 -m unittest discover -s host/tests -t host` dalla radice.
-- Dopo una modifica all'estensione basta ricaricarla dalla pagina delle estensioni; dopo una
+- Dopo una modifica all'estensione basta ricaricarla dalla pagina delle estensioni. Dopo una
   modifica a `host/` riesegui `bash install/install.sh`, che ne installa una copia.
 - Per provare l'installer senza toccare la tua home: imposta `HOME` e le variabili `XDG_*` su una
   cartella temporanea e aggiungi `NAGARE_SKIP_SYSTEM=1`, che mostra i comandi `systemctl` e
   `flatpak` senza eseguirli.
-- La chiave privata in `keys/` (esclusa da git) serve solo a impacchettare un `.crx`; l'ID dei
+- La chiave privata in `keys/` (esclusa da git) serve solo a impacchettare un `.crx`. L'ID dei
   browser Chromium dipende dalla chiave pubblica in `manifest.json`.
 - Convenzioni di codice e commit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#convenzioni-di-codice).
+
+Documentazione:
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): componenti, trasporto, browser, sicurezza, moduli.
+- [docs/PROTOCOL.md](docs/PROTOCOL.md): messaggi, errori e limiti.
+- [docs/DESIGN.md](docs/DESIGN.md): linguaggio visivo.
+- [docs/RETROSPETTIVA.md](docs/RETROSPETTIVA.md): come è stato costruito, i bug trovati e le
+  protezioni contro le regressioni.
+
+## Diritto d'autore e termini d'uso
+
+Usa Nagare solo per contenuti che hai il diritto di scaricare: i tuoi, quelli con una licenza che lo
+permette o quelli che la legge del tuo paese ti consente di copiare. Rispetta il diritto d'autore e
+i termini di servizio di YouTube e Instagram. Nagare non aggira protezioni DRM.
+
+## Licenza
+
+Distribuito con licenza [MIT](LICENSE).

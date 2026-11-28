@@ -42,7 +42,7 @@ class LauncherTest(unittest.TestCase):
     def test_answers_then_exits_cleanly_at_end_of_stream(self):
         host = self.start()
         hello = self.request(host, {"id": "1", "type": "host.hello"})
-        self.assertEqual((hello["id"], hello["ok"], hello["result"]["protocol"]), ("1", True, 1))
+        self.assertEqual((hello["id"], hello["ok"], hello["result"]["protocol"]), ("1", True, 2))
         self.assertEqual(hello["result"]["outputDir"], f"{self._tmp.name}/Downloads/Nagare")
         # The channel was moved off fds 0 and 1, so stray prints and children cannot reach it.
         self.assertEqual(os.readlink(f"/proc/{host.pid}/fd/0"), "/dev/null")

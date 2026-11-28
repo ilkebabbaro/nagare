@@ -15,6 +15,8 @@ TOO_LARGE = "TOO_LARGE"
 NO_SPACE = "NO_SPACE"
 NOT_FOUND = "NOT_FOUND"
 UNSUPPORTED = "UNSUPPORTED"
+POUNDSAD_CLOSED = "POUNDSAD_CLOSED"
+POUNDSAD_REFUSED = "POUNDSAD_REFUSED"
 INTERNAL = "INTERNAL"
 
 # Shown for bugs and other unexpected failures; the details go to the log only.

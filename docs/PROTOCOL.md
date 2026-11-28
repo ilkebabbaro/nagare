@@ -28,6 +28,8 @@ esattamente una risposta.
 | `jobs.clear` | service worker | `{}` | `{}` |
 | `folder.open` | host | `{ file? }` | `{}` |
 | `tools.update` | host | `{}` | `{ version }` |
+| `poundsad.status` | host | `{}` | `PoundSadStatus` |
+| `poundsad.send` | host | `{ file, title? }` | `{ sound: { name } }` |
 
 `host.hello` lo invia solo il service worker. `cookies` non arriva mai dalla UI: lo aggiunge il
 service worker, solo per URL Instagram e solo se il permesso opzionale è stato concesso.
@@ -53,8 +55,8 @@ rieseguendo l'installer.
 
 ```json
 {
-  "version": "1.0.0",
-  "protocol": 1,
+  "version": "1.1.0",
+  "protocol": 2,
   "outputDir": "/var/home/utente/Scaricati/Nagare",
   "tools": {
     "ytdlp":     { "available": true, "version": "2026.11.23", "updatable": true },
@@ -102,7 +104,8 @@ aggiornabile con `tools.update`.
 
 ```json
 { "url": "…", "mode": "video", "height": 1080, "container": "mp4", "title": "…" }
-{ "url": "…", "mode": "audio", "audioFormat": "mp3", "title": "…" }
+{ "url": "…", "mode": "audio", "audioFormat": "mp3", "title": "…",
+  "sections": [{ "start": 83.4, "end": 130.9 }, { "start": 300, "end": 312.25 }], "poundsad": true }
 ```
 
 | Campo | Valori |
@@ -112,10 +115,37 @@ aggiornabile con `tools.update`.
 | `container` | `mp4` (predefinito, massima compatibilità: preferisce H.264 + AAC quando esistono a quell'altezza) · `mkv` (massima qualità, qualsiasi codec) |
 | `audioFormat` | `mp3` (predefinito) · `m4a` · `opus` · `flac` · `wav`, sempre alla qualità migliore |
 | `title` | facoltativo, al massimo 300 caratteri: titolo mostrato subito nel job |
+| `sections` | facoltativo: gli spezzoni da scaricare al posto del contenuto intero, vedi [Spezzoni](#spezzoni) |
+| `poundsad` | facoltativo, booleano (predefinito `false`): a download finito invia i file a PoundSad, vedi [PoundSad](#poundsad) |
+
+### Spezzoni
+
+`sections` è un elenco da 1 a 10 oggetti `{ start, end }`, in secondi dall'inizio del video.
+Un elenco vuoto o assente significa «tutto il video».
+
+- `start` ed `end` sono numeri finiti (interi o decimali, mai booleani), arrotondati dall'host al
+  millesimo: `0 ≤ start < end ≤ 86400` ed `end - start ≥ 0.5`.
+- Gli spezzoni non si sovrappongono (possono toccarsi: `end` di uno uguale a `start` del
+  successivo). L'host li ordina per `start`; l'ordine della richiesta non conta.
+- L'host non conosce la durata: è la UI a impedire uno spezzone oltre `MediaInfo.duration` quando
+  la durata è nota.
+- Ogni spezzone diventa **un file a sé**. In modalità `video` i tagli sono precisi al fotogramma
+  (yt-dlp `--force-keyframes-at-cuts`, quindi il video viene ricodificato); in modalità `audio` il
+  taglio segue i pacchetti audio, già precisi a pochi millisecondi.
+- Nome del file: quello del contenuto intero con l'intervallo prima dell'estensione,
+  ` [clip <inizio>-<fine>]`. Ogni estremo è scritto `MMmSSs` (`01m23s`), oppure `HhMMmSSs`
+  (`1h02m03s`) da un'ora in su, con i secondi troncati. Esempio:
+  `Me at the zoo [jNQXAC9IVRw] 640x360 [clip 00m01s-00m05s].mp4`. Se due spezzoni danno lo stesso
+  nome vale la regola di sempre: `… (1).mp4`.
+- Con un post Instagram a più contenuti (`items > 1`) la UI non offre gli spezzoni.
+
+La UI tiene la bozza degli spezzoni di ogni pagina in `storage.session` (vedi
+[Storage](#storage-dellestensione)): il popup si chiude quando l'utente torna sul video per
+cercare il punto successivo, e la bozza deve sopravvivere.
 
 ### Conversione
 
-1. `convert.begin { name, size, target, quality }` crea il job (`status: "running"`,
+1. `convert.begin { name, size, target, quality, poundsad? }` crea il job (`status: "running"`,
    `stage: "upload"`) e un file temporaneo. `size` va da 1 byte a 8 GiB; lo spazio libero viene
    verificato.
 2. `convert.chunk { jobId, offset, data }`: `data` è il base64 di al massimo `chunkSize` byte;
@@ -141,6 +171,8 @@ Un caricamento fermo per più di 120 secondi fallisce con `UPLOAD_INVALID`.
 | audio | `flac` | FLAC (senza perdita) |
 | audio | `wav` | PCM 16 bit |
 
+`poundsad` ha lo stesso significato che in `DownloadRequest`.
+
 `quality`: `high` · `medium` · `low` (ignorata per `flac` e `wav`). Un target video richiede che il
 file contenga video; un target audio richiede almeno una traccia audio (da un video si estrae
 l'audio).
@@ -159,6 +191,8 @@ l'audio).
   "speed": 3145728,
   "eta": 37,
   "file": null,
+  "files": [],
+  "poundsad": null,
   "error": null,
   "createdAt": 1764200000000,
   "updatedAt": 1764200004200
@@ -169,16 +203,66 @@ l'audio).
 |---|---|
 | `kind` | `download` · `convert` |
 | `status` | `queued` · `running` · `done` · `error` · `canceled` |
-| `stage` | `upload` · `download` · `postprocess` · `convert` · `null` |
-| `detail` | testo breve facoltativo: `video`, `audio`, `merge`, `extract`, `2/3`… |
+| `stage` | `upload` · `download` · `postprocess` · `convert` · `send` · `null` |
+| `detail` | testo breve facoltativo: `video`, `audio`, `merge`, `extract`, `2/3`, `poundsad`… |
 | `progress` | da 0 a 1; `null` significa indeterminato |
 | `speed`, `eta` | byte al secondo e secondi, oppure `null` |
-| `file` | nome del file finale (solo il nome, mai il percorso) quando `done` |
+| `file` | nome del file finale (solo il nome, mai il percorso) quando `done`; con più file è il primo |
+| `files` | tutti i file finali, solo i nomi, nell'ordine in cui sono usciti (post a più contenuti, spezzoni); `[]` finché il job non è `done` |
+| `poundsad` | `null` se l'invio non è stato chiesto; altrimenti l'esito: `{ "ok": true, "count": 2 }` oppure `{ "ok": false, "error": { code, message } }` |
 | `error` | `{ code, message }` quando `error` |
 | `createdAt`, `updatedAt` | millisecondi epoch |
 
+Con `poundsad: true` il job, dopo aver pubblicato i file, resta `running` con `stage: "send"` e
+`detail: "poundsad"` mentre li invia, e solo dopo diventa `done`. Un invio fallito non fa fallire
+il job: i file sono comunque nella cartella di destinazione e l'esito sta in `poundsad`.
+
 Il service worker salva ogni job in `chrome.storage.session` con chiave `job:<id>`; le pagine UI
 leggono da lì e ascoltano `chrome.storage.onChanged`.
+
+## PoundSad
+
+[PoundSad](https://github.com/LeoOme/PoundSad) è una soundboard per Linux. Quando è aperta ascolta
+su un socket UNIX locale (`$XDG_RUNTIME_DIR/poundsad/import.sock`) con un protocollo JSON a righe,
+descritto in
+[IMPORT_PROTOCOL.md](https://github.com/LeoOme/PoundSad/blob/main/docs/IMPORT_PROTOCOL.md). Parla
+con PoundSad **solo il componente locale**, attraverso `host/nagare_host/poundsad_client.py`
+(il client di riferimento di PoundSad, copiato così com'è, licenza MIT). L'estensione non vede mai
+il socket.
+
+- **Modalità**: sempre `copy`. Il file resta anche in Nagare e PoundSad ne tiene una copia nella
+  propria cartella dei suoni.
+- **Nome del suono**: il titolo del job, al massimo 120 caratteri. Per uno spezzone il titolo è
+  seguito da ` · <inizio>–<fine>`, con i due estremi presi dal nome del file (`01m23s–02m10s`);
+  il titolo viene accorciato in modo che il totale resti entro 120 caratteri. Senza titolo si usa
+  il nome del file senza estensione. `source` è sempre `"Nagare"`; `show` è `false`.
+- **PoundSad chiuso**: Nagare non lo avvia. Il file resta dov'è e l'errore è `POUNDSAD_CLOSED`.
+- **Messaggi di PoundSad**: un rifiuto di PoundSad diventa `POUNDSAD_REFUSED` con il `message` di
+  PoundSad così com'è (è già in italiano). Un errore di comunicazione diventa `POUNDSAD_REFUSED`
+  con una frase di Nagare; l'attesa oltre i 300 secondi del client diventa `TIMEOUT`.
+
+### PoundSadStatus
+
+```json
+{ "installed": true, "running": true, "version": "0.1.0" }
+```
+
+- `running`: PoundSad ha risposto a `hello` sul socket (attesa di connessione al massimo 2 s).
+- `installed`: esiste `soundboard.desktop` in `$XDG_DATA_HOME/applications` (predefinito
+  `~/.local/share/applications`) o in una delle cartelle `applications` di `$XDG_DATA_DIRS`,
+  oppure `running` è vero.
+- `version`: `app_version` della risposta a `hello`, oppure `null`.
+
+La UI mostra i comandi di PoundSad (l'opzione d'invio automatico e il pulsante «Invia a
+PoundSad» sui job finiti) solo se `installed` è vero: chi non ha PoundSad non li vede.
+
+### poundsad.send
+
+`{ file, title? }`: `file` è un nome di file come `Job.file` (solo il nome) e deve esistere nella
+cartella di destinazione, con le stesse regole di `folder.open`; altrimenti `NOT_FOUND`. `title`
+(facoltativo, al massimo 300 caratteri) serve a comporre il nome del suono come sopra. Un file per
+richiesta: la UI invia i `files` di un job uno alla volta, in ordine. Risposta:
+`{ "sound": { "name": "Me at the zoo" } }`.
 
 ## Codici di errore
 
@@ -202,6 +286,8 @@ leggono da lì e ascoltano `chrome.storage.onChanged`.
 | `NO_SPACE` | host | spazio su disco insufficiente |
 | `NOT_FOUND` | host | job inesistente |
 | `UNSUPPORTED` | host | operazione non disponibile, ad esempio aggiornare uno yt-dlp di sistema |
+| `POUNDSAD_CLOSED` | host | PoundSad non è aperto (o non ha il socket d'importazione) |
+| `POUNDSAD_REFUSED` | host | PoundSad ha rifiutato il file, oppure la comunicazione con PoundSad non è riuscita |
 | `INTERNAL` | SW · host | errore imprevisto (i dettagli finiscono solo nei log) |
 
 `message` è sempre una frase breve in italiano, adatta a essere mostrata all'utente. Le frasi dei
@@ -219,7 +305,9 @@ codici generati dal service worker e quelle di ripiego per ogni codice stanno in
 | URL | al massimo 2048 caratteri, solo `https`, solo gli host consentiti |
 | Lavori simultanei | 3 download (gli altri in coda), 1 conversione |
 | Eventi di progresso | al massimo 4 al secondo per job |
-| Timeout nel service worker | `host.hello` 10 s · `media.probe` 120 s · `tools.update` 150 s · tutti gli altri 30 s |
+| Timeout nel service worker | `host.hello` 10 s · `media.probe` 120 s · `tools.update` 150 s · `poundsad.status` 10 s · `poundsad.send` 320 s · tutti gli altri 30 s |
+| Spezzoni per download | da 1 a 10, ciascuno di almeno 0,5 s, entro 24 ore dall'inizio |
+| Invio a PoundSad | file fino a 4 GiB (limite di PoundSad), 300 s di attesa per file |
 
 Host consentiti: `youtube.com`, `www.youtube.com`, `m.youtube.com`, `music.youtube.com`,
 `youtu.be`, `youtube-nocookie.com`, `www.youtube-nocookie.com`, `instagram.com`,
@@ -249,7 +337,19 @@ Al massimo 200 cookie. Regole per ciascuno (un cookie non valido fa rifiutare la
 |---|---|---|
 | `storage.session` | `job:<id>` | Job |
 | `storage.session` | `probe:<url>` | `{ at, info }`: cache di `media.probe` per 10 minuti |
-| `storage.local` | `settings` | `{ theme, mode, container, audioFormat, convertQuality }` |
+| `storage.session` | `clips:<url>` | `{ at, enabled, sections: [{ start, end }] }`: bozza degli spezzoni della pagina, con lo stesso `url` della chiave `probe:` |
+| `storage.local` | `settings` | `{ theme, mode, container, audioFormat, convertQuality, poundsadAuto }` |
 | `localStorage` | `nagare.theme` | copia sincrona del tema, letta prima del primo disegno per evitare lampi; la fonte resta `settings` |
 
-`theme`: `auto` · `light` · `dark`.
+`theme`: `auto` · `light` · `dark`. `poundsadAuto` (predefinito `false`) è l'opzione «Invia a
+PoundSad» del popup e del convertitore: diventa `poundsad` nelle richieste.
+
+## Versioni del protocollo
+
+| `protocol` | Versione | Novità |
+|---|---|---|
+| 1 | 1.0.0 | prima versione |
+| 2 | 1.1.0 | `sections`, `poundsad`, `Job.files`, `Job.poundsad`, `poundsad.status`, `poundsad.send` |
+
+Un host 1.0.0 ignorerebbe `sections` e scaricherebbe il video intero: per questo il numero è
+cambiato, e un'estensione 1.1.0 con un host 1.0.0 mostra `HOST_OUTDATED`.

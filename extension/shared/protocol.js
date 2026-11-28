@@ -6,7 +6,7 @@
 export const HOST_NAME = 'com.nagare.host';
 
 /** Must equal Hello.protocol: a mismatch means the local component needs reinstalling. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** Message types for chrome.runtime.sendMessage({ type, payload }). */
 export const MSG = Object.freeze({
@@ -21,6 +21,8 @@ export const MSG = Object.freeze({
   JOBS_CLEAR: 'jobs.clear',
   FOLDER_OPEN: 'folder.open',
   TOOLS_UPDATE: 'tools.update',
+  POUNDSAD_STATUS: 'poundsad.status',
+  POUNDSAD_SEND: 'poundsad.send',
 });
 
 export const SITE = Object.freeze({ YOUTUBE: 'youtube', INSTAGRAM: 'instagram' });
@@ -64,6 +66,7 @@ export const JOB_STAGE = Object.freeze({
   DOWNLOAD: 'download',
   POSTPROCESS: 'postprocess',
   CONVERT: 'convert',
+  SEND: 'send',
 });
 
 export const ERROR = Object.freeze({
@@ -85,12 +88,15 @@ export const ERROR = Object.freeze({
   NO_SPACE: 'NO_SPACE',
   NOT_FOUND: 'NOT_FOUND',
   UNSUPPORTED: 'UNSUPPORTED',
+  POUNDSAD_CLOSED: 'POUNDSAD_CLOSED',
+  POUNDSAD_REFUSED: 'POUNDSAD_REFUSED',
   INTERNAL: 'INTERNAL',
 });
 
 export const STORAGE = Object.freeze({
   JOB_PREFIX: 'job:',
   PROBE_PREFIX: 'probe:',
+  CLIPS_PREFIX: 'clips:',
   SETTINGS: 'settings',
 });
 
@@ -100,18 +106,24 @@ export const DEFAULT_SETTINGS = Object.freeze({
   container: 'mp4',
   audioFormat: 'mp3',
   convertQuality: 'high',
+  poundsadAuto: false,
 });
 
 export const LIMITS = Object.freeze({
   MAX_UPLOAD_BYTES: 8 * 1024 ** 3,
   MAX_URL_LENGTH: 2048,
   MAX_TITLE_LENGTH: 300,
+  MAX_SECTIONS: 10,
+  MIN_SECTION_SECONDS: 0.5,
+  MAX_SECTION_END_SECONDS: 86_400,
 });
 
 export const TIMEOUTS_MS = Object.freeze({
   HELLO: 10_000,
   PROBE: 120_000,
   TOOLS_UPDATE: 150_000,
+  POUNDSAD_STATUS: 10_000,
+  POUNDSAD_SEND: 320_000,
   DEFAULT: 30_000,
 });
 

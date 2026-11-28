@@ -6,7 +6,7 @@ from nagare_host.handlers import HANDLERS
 
 # Every type of docs/PROTOCOL.md except those the service worker answers itself.
 HOST_TYPES = {"host.hello", "media.probe", "media.download", "convert.begin", "convert.chunk",
-              "convert.commit", "job.cancel", "folder.open", "tools.update"}
+              "convert.commit", "job.cancel", "folder.open", "tools.update", "poundsad.status", "poundsad.send"}
 
 
 class HandlersTest(unittest.TestCase):

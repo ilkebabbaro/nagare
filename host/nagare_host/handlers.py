@@ -28,4 +28,6 @@ HANDLERS: Mapping[str, Handler] = MappingProxyType({
     "convert.begin": _lazy("converter", "handle_begin"),
     "convert.chunk": _lazy("converter", "handle_chunk"),
     "convert.commit": _lazy("converter", "handle_commit"),
+    "poundsad.status": _lazy("poundsad", "handle_status"),
+    "poundsad.send": _lazy("poundsad", "handle_send"),
 })

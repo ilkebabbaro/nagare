@@ -37,7 +37,7 @@ def handle_cancel(ctx: Context, payload: dict) -> dict:
 def handle_folder_open(ctx: Context, payload: dict) -> dict:
     """Shows the named file selected in the file manager; otherwise opens the output folder."""
     name = get_file_name(payload, "file", required=False)
-    file = _output_file(ctx.config.output_dir, name) if name else None
+    file = output_file(ctx.config.output_dir, name) if name else None
     if file:
         desktop.reveal(file)
     else:
@@ -46,7 +46,7 @@ def handle_folder_open(ctx: Context, payload: dict) -> dict:
     return {}
 
 
-def _output_file(output_dir: Path, name: str) -> Path | None:
+def output_file(output_dir: Path, name: str) -> Path | None:
     """output_dir/name if it exists and stays inside output_dir: a symbolic link may point anywhere."""
     path = output_dir / name
     if path.resolve().is_relative_to(output_dir.resolve()) and path.exists():

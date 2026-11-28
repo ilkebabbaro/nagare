@@ -13,15 +13,16 @@ nativo** Python sul sistema Linux, che usa **yt-dlp** e **ffmpeg**.
 │  convertitore (scheda) ─▶ service worker   │──┼─messaging─▶│    ├─ yt-dlp  (analisi, download)│
 │        ▲                │ bridge · job     │  │            │    └─ ffmpeg  (conversione)    │
 │        └─ storage.session ◀────────────────┘  │            │  → ~/Scaricati/Nagare          │
-└───────────────────────────────────────────────┘            └────────────────────────────────┘
+└───────────────────────────────────────────────┘            │  ─▶ PoundSad (socket, se c'è)  │
+                                                             └────────────────────────────────┘
 ```
 
 | Componente | Ruolo |
 |---|---|
-| popup | Scarica il video della scheda attiva (o un URL incollato): analisi, scelta di risoluzione o formato audio, avvio, avanzamento. |
+| popup | Scarica il video della scheda attiva (o un URL incollato): analisi, scelta di risoluzione o formato audio, intero o spezzoni, avvio, avanzamento. |
 | convertitore | Pagina dell'estensione aperta in una scheda: sceglie file dal PC, formato e qualità, li invia all'host. |
 | service worker | Unico punto di contatto con l'host: connessione nativa, richieste/risposte, stato dei job in `chrome.storage.session`, cookie Instagram. |
-| host nativo | Valida ogni messaggio, esegue yt-dlp e ffmpeg come processi figli, scrive i file nella cartella di destinazione. |
+| host nativo | Valida ogni messaggio, esegue yt-dlp e ffmpeg come processi figli, scrive i file nella cartella di destinazione e, se richiesto, li consegna a PoundSad. |
 
 Le pagine UI non parlano mai direttamente con l'host: inviano richieste al service worker
 (`chrome.runtime.sendMessage`) e osservano i job leggendo `chrome.storage.session`
@@ -96,8 +97,11 @@ Google), e l'ID resta quello fisso.
 
 ## Modello di sicurezza
 
-- **Permessi minimi**: `nativeMessaging`, `storage`, `activeTab`. `cookies` e
-  `https://*.instagram.com/*` sono *opzionali* e vengono chiesti solo quando serve Instagram.
+- **Permessi minimi**: `nativeMessaging`, `storage`, `activeTab`, `scripting`. `scripting` serve
+  solo ai pulsanti «Ora» degli spezzoni: legge il tempo di riproduzione del video nella scheda
+  attiva, e grazie ad `activeTab` funziona solo nella scheda su cui l'utente ha aperto il popup,
+  senza permessi sugli host. `cookies` e `https://*.instagram.com/*` sono *opzionali* e vengono
+  chiesti solo quando serve Instagram.
 - **CSP rigida** per le pagine dell'estensione; nessun codice remoto, nessun `eval`, nessun
   `innerHTML`: il DOM si costruisce solo con API sicure (`textContent`, `createElement`).
 - **Origine fissata**: il manifest dell'host autorizza solo l'ID dell'estensione, stabile grazie
@@ -116,6 +120,9 @@ Google), e l'ID resta quello fisso.
 - **Cookie Instagram**: letti solo con permesso esplicito, inviati solo all'host locale, scritti in
   un file temporaneo `0600` cancellato a fine operazione, mai registrati nei log. Mai usati per
   YouTube.
+- **PoundSad**: l'host gli consegna solo file già pubblicati nella cartella di destinazione
+  (`poundsad.send` accetta un nome, con le regole di `folder.open`), sempre in modalità `copy`,
+  attraverso un socket dello stesso utente; non lo avvia mai.
 - **ffmpeg** legge solo il file caricato (`-protocol_whitelist file`): un file manipolato non può
   fargli leggere altri file o aprire connessioni.
 
@@ -158,7 +165,9 @@ docs/                          [contratto]  ARCHITECTURE.md, PROTOCOL.md, DESIGN
 | `progress.py` | host-media | funzioni pure: lettura delle righe di progresso di yt-dlp e di ffmpeg |
 | `ytdlp_errors.py` | host-media | tabella `ERROR:` di yt-dlp → `HostError` |
 | `cookies.py` | host-media | validazione cookie, file Netscape temporaneo |
-| `downloader.py` | host-media | `media.probe`, `media.download`, `tools.update` |
+| `downloader.py` | host-media | `media.probe`, `media.download` (anche a spezzoni), `tools.update` |
+| `poundsad.py` | host-media | `poundsad.status`, `poundsad.send`, `deliver()` dopo download e conversioni, nome del suono |
+| `poundsad_client.py` | terze parti | client di riferimento di PoundSad (LeoOme/PoundSad, MIT), copiato così com'è: aggiornarlo solo ricopiandolo |
 | `presets.py` | host-media | funzione pura: target di conversione → argomenti ffmpeg |
 | `uploads.py` | host-media | ricezione a blocchi del file da convertire |
 | `publish.py` | host-media | spostamento dei risultati nella cartella di destinazione: nome riservato in modo esclusivo, mai seguire link, mai sovrascrivere |

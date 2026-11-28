@@ -18,6 +18,7 @@ allentare la sandbox.
 - [Installazione](#installazione)
 - [Caricare l'estensione](#caricare-lestensione)
 - [Uso](#uso)
+- [Invio a PoundSad](#invio-a-poundsad)
 - [Dove finiscono i file](#dove-finiscono-i-file)
 - [Aggiornare](#aggiornare)
 - [Disinstallazione](#disinstallazione)
@@ -34,9 +35,14 @@ allentare la sandbox.
   (fino all'8K, con gli fps reali). Due formati: **MP4** per la massima compatibilità (H.264 + AAC
   quando esistono) o **MKV** per la massima qualità.
 - **Solo audio** in MP3, M4A, Opus, FLAC o WAV, sempre alla qualità migliore disponibile.
+- **Spezzoni**: invece del video intero puoi scaricare solo i tratti che ti servono, fino a 10 per
+  video, ognuno in un file a sé, in video o in audio. Inizio e fine si scrivono a mano oppure si
+  prendono dal punto in cui si trova il video con il pulsante «Ora».
 - **Instagram**: post, reel e storie. Dei post con più foto o video scarica tutto il contenuto.
 - **Convertitore di file locali**: trascini un file dal computer (fino a 8 GiB) e lo converti in MP4,
   MKV, WebM, MOV, AVI, MP3, M4A, OGG, Opus, FLAC o WAV, con qualità alta, media o bassa.
+- **Invio a [PoundSad](https://github.com/LeoOme/PoundSad)**: se usi questa soundboard per Linux,
+  Nagare può aggiungerle da solo i file appena scaricati o convertiti.
 - **Fino a tre download insieme**. L'avanzamento resta visibile anche se chiudi e riapri il popup.
 - Interfaccia minimale in italiano, con tema chiaro e scuro.
 
@@ -75,7 +81,7 @@ moduli) e in [docs/PROTOCOL.md](docs/PROTOCOL.md) (messaggi, errori e limiti).
 
 ## Stato del progetto
 
-Versione **1.0.0**. Il componente locale ha una suite di test automatici
+Versione **1.1.0**. Il componente locale ha una suite di test automatici
 (`python3 -m unittest discover -s host/tests -t host`).
 
 | Browser | Nativo | Flatpak | Provato su un sistema reale |
@@ -195,11 +201,34 @@ Flatpak è un pacchetto della comunità su Flathub, non ufficiale.
   incolla un indirizzo e scegli **Analizza**). Scegli **Video**, la risoluzione e il formato, poi
   **Scarica**. L'avanzamento compare in **Attività**.
 - **Audio**: scegli **Audio** e il formato.
+- **Spezzoni**: in **Intervallo** scegli **Spezzoni** e indica inizio e fine di ogni tratto
+  (`1:23`, `83` o `1:23,5`). Con **Ora** il campo prende il punto in cui si trova il video nella
+  scheda: metti in pausa dove vuoi iniziare, apri il popup e premi **Ora** accanto a «Inizio»,
+  poi torna al video, cerca la fine e ripeti con «Fine». Il popup si chiude quando torni alla
+  pagina, ma gli spezzoni già scritti restano. La barra sopra i campi mostra i tratti scelti
+  sulla durata del video. Gli spezzoni vengono tagliati con precisione e quindi ricodificati: per
+  un video lungo serve più tempo che per il video intero. Non sono disponibili per i post
+  Instagram con più contenuti.
 - **Instagram**: la prima volta scegli **Consenti accesso**. Il browser chiede due permessi
   facoltativi (cookie e `instagram.com`), e Nagare usa la sessione con cui hai fatto l'accesso a
   Instagram in quel browser.
 - **Convertitore**: dal popup apri **Convertitore**, trascina i file o scegli **Scegli dal computer**,
   imposta formato e qualità e premi **Converti**.
+
+## Invio a PoundSad
+
+[PoundSad](https://github.com/LeoOme/PoundSad) è una soundboard per Linux. Quando è installata,
+Nagare mostra due comandi in più (chi non la usa non li vede):
+
+- l'opzione **Invia a PoundSad** sopra il pulsante **Scarica** e nel convertitore: a lavoro
+  finito, i file vengono aggiunti a PoundSad;
+- il pulsante con l'altoparlante accanto a ogni lavoro completato, per inviarlo a mano.
+
+PoundSad deve essere aperta: Nagare non la avvia. Se è chiusa il file resta comunque in
+`~/Scaricati/Nagare` e Nagare te lo segnala; apri PoundSad e usa il pulsante. PoundSad riceve una
+**copia** del file, che mette nella propria cartella dei suoni, e il suono prende il titolo del
+video (con l'intervallo, per uno spezzone). La comunicazione avviene solo sul tuo computer,
+attraverso un socket locale accessibile solo al tuo utente.
 
 ## Dove finiscono i file
 
@@ -265,8 +294,10 @@ Chi riceve un archivio:
 - **Tutto in locale**: nessun server di Nagare, nessuna telemetria. In rete vanno solo yt-dlp
   (verso YouTube e Instagram), le miniature mostrate nel popup e, durante installazione e
   aggiornamenti, i download di yt-dlp e deno da GitHub.
-- **Permessi minimi**: `nativeMessaging`, `storage` e `activeTab`. Cookie e `instagram.com` sono
-  facoltativi e vengono chiesti solo per Instagram.
+- **Permessi minimi**: `nativeMessaging`, `storage`, `activeTab` e `scripting`. `scripting`
+  serve solo al pulsante **Ora** degli spezzoni, per leggere il punto di riproduzione del video
+  nella scheda su cui hai aperto il popup; Nagare non legge altro delle pagine. Cookie e
+  `instagram.com` sono facoltativi e vengono chiesti solo per Instagram.
 - **Cookie**: solo di Instagram, solo con il tuo consenso, inviati solo al componente locale,
   scritti in un file temporaneo privato cancellato a fine operazione, mai nei log, mai usati per
   YouTube.

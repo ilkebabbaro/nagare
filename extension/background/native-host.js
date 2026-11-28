@@ -34,6 +34,8 @@ export function timeoutFor(type) {
   if (type === MSG.HOST_HELLO) return TIMEOUTS_MS.HELLO;
   if (type === MSG.MEDIA_PROBE) return TIMEOUTS_MS.PROBE;
   if (type === MSG.TOOLS_UPDATE) return TIMEOUTS_MS.TOOLS_UPDATE;
+  if (type === MSG.POUNDSAD_STATUS) return TIMEOUTS_MS.POUNDSAD_STATUS;
+  if (type === MSG.POUNDSAD_SEND) return TIMEOUTS_MS.POUNDSAD_SEND;
   return TIMEOUTS_MS.DEFAULT;
 }
 
@@ -163,7 +165,11 @@ export class NativeHost {
     this.#onDisconnect(error);
   }
 
-  /** Counts down to a disconnect while nothing is pending or running; any activity resets it. */
+  /**
+   * Counts down to a disconnect while nothing is pending or running; any activity resets it.
+   * A poundsad.send is pending until PoundSad answers, so a slow copy is never cut; the next
+   * file of a job follows within milliseconds, long before the countdown ends.
+   */
   #updateIdleTimer() {
     clearTimeout(this.#idleTimer);
     this.#idleTimer = null;

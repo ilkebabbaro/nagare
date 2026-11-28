@@ -3,7 +3,9 @@
  * Pages never talk to the native host: they send requests to the service worker and read the
  * jobs it keeps in chrome.storage.session. Shapes are described in docs/PROTOCOL.md.
  */
-import { DEFAULT_SETTINGS, ERROR, INSTAGRAM_PERMISSIONS, MSG, STORAGE } from './protocol.js';
+import {
+  DEFAULT_SETTINGS, ERROR, INSTAGRAM_PERMISSIONS, LIMITS, MSG, STORAGE,
+} from './protocol.js';
 import { STR } from './strings.js';
 
 const KNOWN_CODES = new Set(Object.values(ERROR));
@@ -107,21 +109,96 @@ export function updateTools() {
   return request(MSG.TOOLS_UPDATE);
 }
 
+const NO_POUNDSAD = Object.freeze({ installed: false, running: false, version: null });
+
+/**
+ * Tells whether PoundSad is installed and open. Never throws: an older local component, one
+ * that cannot be reached, or any other failure reads as "not installed", so the pages simply
+ * offer no PoundSad commands.
+ * @returns {Promise<{ installed: boolean, running: boolean, version: string | null }>}
+ */
+export async function getPoundSadStatus() {
+  try {
+    const status = await request(MSG.POUNDSAD_STATUS);
+    return {
+      installed: status?.installed === true,
+      running: status?.running === true,
+      version: typeof status?.version === 'string' ? status.version : null,
+    };
+  } catch {
+    return { ...NO_POUNDSAD };
+  }
+}
+
+/**
+ * Calls back with the PoundSad status right away and again whenever the page becomes visible,
+ * since PoundSad may have been installed, opened or closed meanwhile.
+ * @param {(status: { installed: boolean, running: boolean, version: string | null }) => void} callback
+ * @returns {() => void} stops watching
+ */
+export function watchPoundSad(callback) {
+  let latestRead = 0;
+  let watching = true;
+  const refresh = async () => {
+    const read = ++latestRead;
+    const status = await getPoundSadStatus();
+    if (watching && read === latestRead) callback(status);
+  };
+  const onVisibilityChange = () => {
+    if (document.visibilityState === 'visible') refresh();
+  };
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  refresh();
+  return () => {
+    watching = false;
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+  };
+}
+
+/**
+ * Sends the files of a finished job to PoundSad, one at a time and in order, as the host takes
+ * one file per request. It stops at the first failure, whose error also tells, in `sent`, how
+ * many files had already gone.
+ * @param {{ title?: string, file?: string | null, files?: string[] }} job a done Job
+ * @returns {Promise<{ sent: number }>}
+ * @throws {NagareError & { sent: number }}
+ */
+export async function sendToPoundSad(job) {
+  const files = job.files?.length ? job.files : [job.file].filter(Boolean);
+  const title = typeof job.title === 'string' && job.title
+    ? job.title.slice(0, LIMITS.MAX_TITLE_LENGTH)
+    : null;
+  let sent = 0;
+  for (const file of files) {
+    try {
+      await request(MSG.POUNDSAD_SEND, title ? { file, title } : { file });
+    } catch (error) {
+      error.sent = sent;
+      throw error;
+    }
+    sent += 1;
+  }
+  return { sent };
+}
+
 /**
  * Uploads a local file to the host, one acknowledged chunk at a time, then starts its conversion.
  * On failure it cancels the job, so the host drops the partial upload, and rethrows.
  * @param {File} file
- * @param {{ target: string, quality: string, onStart?: (jobId: string) => void }} options
+ * @param {{ target: string, quality: string, poundsad?: boolean,
+ *   onStart?: (jobId: string) => void }} options
+ *   poundsad: send the result to PoundSad once converted;
  *   onStart runs as soon as the job exists, before the upload.
  * @returns {Promise<{ jobId: string }>} once the whole file is with the host
  * @throws {NagareError}
  */
-export async function convertFile(file, { target, quality, onStart }) {
+export async function convertFile(file, { target, quality, poundsad = false, onStart }) {
   const { jobId, chunkSize } = await request(MSG.CONVERT_BEGIN, {
     name: file.name,
     size: file.size,
     target,
     quality,
+    ...(poundsad ? { poundsad: true } : {}),
   });
   try {
     onStart?.(jobId);

@@ -54,6 +54,8 @@ async function handle(host, message) {
     case MSG.CONVERT_COMMIT:
     case MSG.JOB_CANCEL:
     case MSG.FOLDER_OPEN:
+    case MSG.POUNDSAD_STATUS:
+    case MSG.POUNDSAD_SEND:
       return host.request(message.type, payload);
     default:
       // Unknown types, and host.hello: only the service worker greets the host.

@@ -52,8 +52,14 @@
             <label class="option"><input type="radio" name="quality" value="low"><span data-text="quality.low"></span></label>
           </div>
         </fieldset>
+        <!-- Shown only when PoundSad is installed; the choice is settings.poundsadAuto, shared with the popup. -->
+        <label class="check" id="poundsad" hidden>
+          <input type="checkbox" id="poundsad-input" aria-describedby="poundsad-closed">
+          <span data-text="converter.poundsad"></span>
+        </label>
         <button class="button button-primary" id="convert-button" type="button" data-text="converter.start"></button>
       </div>
+      <p class="hint" id="poundsad-closed" data-text="converter.poundsadClosed" hidden></p>
     </section>
 
     <div class="folder" id="folder" hidden></div>

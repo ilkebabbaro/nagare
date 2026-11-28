@@ -3,7 +3,9 @@
  * a time with one quality for all. A row follows its own job, from the upload to the result.
  */
 
-import { cancelJob, convertFile, getSettings, saveSettings, watchJobs } from '../shared/client.js';
+import {
+  cancelJob, convertFile, getSettings, saveSettings, watchJobs, watchPoundSad,
+} from '../shared/client.js';
 import { CONVERT_TARGETS, DEFAULT_SETTINGS, LIMITS, isFinished } from '../shared/protocol.js';
 import { announce, byId, fillTexts, h } from '../shared/dom.js';
 import { formatBytes } from '../shared/format.js';
@@ -36,6 +38,9 @@ const ui = {
   clearButton: byId('clear-button'),
   quality: byId('quality'),
   convertButton: byId('convert-button'),
+  poundsad: byId('poundsad'),
+  poundsadInput: byId('poundsad-input'),
+  poundsadClosed: byId('poundsad-closed'),
   folder: byId('folder'),
 };
 
@@ -48,6 +53,8 @@ const entries = [];
 let nextEntryId = 1;
 let latestJobs = new Map();
 let quality = DEFAULT_SETTINGS.convertQuality;
+let poundsadAuto = DEFAULT_SETTINGS.poundsadAuto;
+let poundsad = { installed: false, running: false };
 let converting = false;
 
 document.title = STR.converter.pageTitle;
@@ -56,6 +63,7 @@ setupTheme(ui.themeButton);
 showQuality();
 bindEvents();
 watchJobs(followJobs);
+watchPoundSad(showPoundSad);
 start();
 
 async function start() {
@@ -64,7 +72,9 @@ async function start() {
     getSettings(),
   ]);
   quality = settings.convertQuality;
+  poundsadAuto = settings.poundsadAuto;
   showQuality();
+  showPoundSadOption();
 }
 
 function bindEvents() {
@@ -92,6 +102,11 @@ function bindEvents() {
     quality = event.target.value;
     saveSettings({ convertQuality: quality });
   });
+  ui.poundsadInput.addEventListener('change', () => {
+    poundsadAuto = ui.poundsadInput.checked;
+    saveSettings({ poundsadAuto });
+    showPoundSadOption();
+  });
   ui.convertButton.addEventListener('click', convertAll);
   ui.clearButton.addEventListener('click', clearFinished);
 }
@@ -102,6 +117,29 @@ function carriesFiles(event) {
 
 function showQuality() {
   for (const input of ui.quality.querySelectorAll('input')) input.checked = input.value === quality;
+}
+
+// PoundSad
+
+/** Called at start and whenever the page comes back: PoundSad may have changed meanwhile. */
+async function showPoundSad(status) {
+  poundsad = status;
+  for (const entry of entries) entry.jobRow?.setPoundSad(status.installed);
+  // The popup may have changed the shared option while this tab was in the background.
+  ({ poundsadAuto } = await getSettings());
+  showPoundSadOption();
+}
+
+function showPoundSadOption() {
+  ui.poundsad.hidden = !poundsad.installed;
+  ui.poundsadInput.checked = poundsadAuto;
+  // A closed PoundSad is worth a word only to whoever wants the results sent to it.
+  ui.poundsadClosed.hidden = !(poundsad.installed && poundsadAuto && !poundsad.running);
+}
+
+/** The option counts only where it can be seen: without PoundSad nothing is sent. */
+function sendsToPoundSad() {
+  return poundsad.installed && poundsadAuto;
 }
 
 // Choosing files
@@ -172,6 +210,7 @@ async function convertOne(entry) {
     await convertFile(entry.file, {
       target: entry.target,
       quality,
+      poundsad: sendsToPoundSad(),
       onStart: (jobId) => {
         entry.jobId = jobId;
         follow(entry, latestJobs.get(jobId));
@@ -219,8 +258,14 @@ function render(entry) {
 }
 
 function jobRow(entry) {
-  if (entry.jobRow) entry.jobRow.update(entry.job);
-  else entry.jobRow = createJobRow(entry.job, { onCancel: () => cancel(entry) });
+  if (entry.jobRow) {
+    entry.jobRow.update(entry.job);
+  } else {
+    entry.jobRow = createJobRow(entry.job, {
+      onCancel: () => cancel(entry),
+      poundsad: poundsad.installed,
+    });
+  }
   return entry.jobRow.element;
 }
 

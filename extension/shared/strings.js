@@ -66,6 +66,51 @@ export const STR = {
     allow: 'Consenti accesso',
   },
 
+  // Clips of a download (docs/PROTOCOL.md, Spezzoni); `n` is the number shown next to a row.
+  clips: {
+    title: 'Intervallo',
+    whole: 'Intero',
+    some: 'Spezzoni',
+    start: 'Inizio',
+    end: 'Fine',
+    placeholder: '0:00',
+    startOf: (n) => `Inizio dello spezzone ${n}`,
+    endOf: (n) => `Fine dello spezzone ${n}`,
+    now: 'Ora',
+    nowStart: (n) => `Inizio dello spezzone ${n}: punto attuale del video`,
+    nowEnd: (n) => `Fine dello spezzone ${n}: punto attuale del video`,
+    nowUnavailable: 'Impossibile leggere il punto del video nella scheda.',
+    filled: (label, time) => `${label}: ${time}`,
+    add: 'Aggiungi spezzone',
+    remove: (n) => `Rimuovi lo spezzone ${n}`,
+    added: (n) => `Spezzone ${n} aggiunto.`,
+    removed: (n) => `Spezzone ${n} rimosso.`,
+    limit: (max) => `Al massimo ${max} spezzoni.`,
+    incomplete: 'Indica inizio e fine di ogni spezzone.',
+    summary: (count, total) => (count === 1
+      ? `1 spezzone di ${total}: un file.`
+      : `${count} spezzoni, ${total} in tutto: un file per spezzone.`),
+    download: (count) => (count === 1 ? 'Scarica lo spezzone' : `Scarica ${count} spezzoni`),
+    timeline: (total, ranges) => (ranges.length
+      ? `Spezzoni sul video di ${total}: ${ranges.join(', ')}`
+      : `Nessuno spezzone sul video di ${total}`),
+    errors: {
+      unreadable: 'Orario non valido: scrivi per esempio 1:23 o 1:02:03,5.',
+      missing: { start: "Manca l'inizio.", end: 'Manca la fine.' },
+      order: "La fine deve venire dopo l'inizio.",
+      short: (min) => `Uno spezzone dura almeno ${min} secondi.`,
+      duration: (total) => `Il video dura ${total}.`,
+      max: "Al massimo 24 ore dall'inizio del video.",
+      overlap: (n) => `Si sovrappone allo spezzone ${n}.`,
+    },
+  },
+
+  // The popup's option of sending finished downloads to PoundSad (settings.poundsadAuto).
+  poundsadAuto: {
+    label: 'Invia a PoundSad',
+    closed: 'PoundSad è chiuso: aprilo prima che il download finisca.',
+  },
+
   activity: {
     title: 'Attività',
     clear: 'Pulisci',
@@ -81,6 +126,16 @@ export const STR = {
     timeLeft: (time) => `ancora ${time}`,
     cancel: 'Annulla',
     showInFolder: 'Mostra nella cartella',
+    files: (count) => `${count} file`,
+    // PoundSad on a finished row: the button, its busy label and the outcomes.
+    sendToPoundSad: 'Invia a PoundSad',
+    sendingToPoundSad: 'Invio a PoundSad…',
+    sentToPoundSad: (count) => (count === 1 ? 'Inviato a PoundSad' : `${count} file inviati a PoundSad`),
+    // The same outcome inside the meta line, before the file name that the ellipsis may cut.
+    inPoundSad: (count) => (count === 1 ? 'inviato a PoundSad' : `${count} file inviati a PoundSad`),
+    notSentToPoundSad: (message) => `Non inviato a PoundSad. ${message}`,
+    partlySentToPoundSad: (sent, message) => `${sent} file ${sent === 1 ? 'inviato' : 'inviati'} `
+      + `a PoundSad, gli altri no. ${message}`,
     // Read to screen readers when a job ends, keyed by its final status.
     ended: {
       done: (title) => `Completato: ${title}`,
@@ -94,6 +149,7 @@ export const STR = {
     download: 'Download',
     postprocess: 'Elaborazione',
     convert: 'Conversione',
+    send: 'Invio',
   },
 
   // Known values of Job.detail; other values (such as "2/3") are shown as they are.
@@ -102,6 +158,7 @@ export const STR = {
     audio: 'audio',
     merge: 'unione',
     extract: 'estrazione',
+    poundsad: 'PoundSad',
   },
 
   footer: {
@@ -135,6 +192,8 @@ export const STR = {
     empty: (name) => `«${name}» è vuoto.`,
     tooLarge: (name, limit) => `«${name}» supera il limite di ${limit}.`,
     unreadable: 'Impossibile leggere il file.',
+    poundsad: 'Invia a PoundSad',
+    poundsadClosed: 'PoundSad è chiuso: aprilo prima che la conversione finisca.',
   },
 
   quality: {
@@ -165,6 +224,8 @@ export const STR = {
     [ERROR.NO_SPACE]: 'Spazio su disco insufficiente.',
     [ERROR.NOT_FOUND]: 'Attività non trovata.',
     [ERROR.UNSUPPORTED]: 'Operazione non disponibile.',
+    [ERROR.POUNDSAD_CLOSED]: 'PoundSad non è aperto: aprilo e riprova.',
+    [ERROR.POUNDSAD_REFUSED]: 'PoundSad non ha accettato il file.',
     [ERROR.INTERNAL]: 'Si è verificato un errore imprevisto.',
   },
 };

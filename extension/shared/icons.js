@@ -8,6 +8,12 @@ const ICONS = {
   folder: ['M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z'],
   copy: ['M6 6h7v7H6z', 'M10 6V3H3v7h3'],
   check: ['M3.5 8.5l3 3 6-7'],
+  // A speaker with two waves: send to the PoundSad soundboard.
+  sound: [
+    'M2.5 6.25v3.5h2.25L8 12.5v-9L4.75 6.25z',
+    'M10.5 6a2.75 2.75 0 0 1 0 4',
+    'M12.25 4.25a5.25 5.25 0 0 1 0 7.5',
+  ],
   external: ['M12.5 9v3.5a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1H7', 'M9.5 2.5h4v4M13.5 2.5l-6 6'],
   auto: [
     'M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z',

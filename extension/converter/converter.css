@@ -90,3 +90,9 @@
   grid-template-columns: 72px auto auto;
   justify-content: start;
 }
+
+/* The PoundSad checkbox (base.css) sits on the bar's baseline, next to the quality. */
+.check {
+  min-height: 34px;
+  margin-right: auto;
+}

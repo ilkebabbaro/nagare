@@ -2,7 +2,7 @@
  * Jobs in chrome.storage.session, one key per job, where the pages watch them.
  * Operations run one at a time, so their read-then-write steps never interleave.
  */
-import { JOB_STATUS, STORAGE, isFinished } from '../shared/protocol.js';
+import { JOB_STAGE, JOB_STATUS, STORAGE, isFinished } from '../shared/protocol.js';
 
 const MAX_JOBS = 50;
 
@@ -54,6 +54,8 @@ async function dropOldestFinished() {
 
 /**
  * Marks every queued or running job as failed, because the host that ran it is gone.
+ * A job that was only sending its published files to PoundSad is done instead: the files are
+ * in the output folder, and only the sending failed (docs/PROTOCOL.md, "Job").
  * @param {{ code: string, message: string }} error
  * @returns {Promise<void>}
  */
@@ -63,17 +65,19 @@ export function failActiveJobs({ code, message }) {
     const failed = {};
     for (const job of await readJobs()) {
       if (isFinished(job)) continue;
-      failed[jobKey(job.id)] = {
-        ...job,
-        status: JOB_STATUS.ERROR,
-        speed: null,
-        eta: null,
-        error: { code, message },
-        updatedAt,
-      };
+      const base = { ...job, speed: null, eta: null, updatedAt };
+      const error = { code, message };
+      failed[jobKey(job.id)] = isSendingPublished(job)
+        ? { ...base, status: JOB_STATUS.DONE, stage: null, detail: null,
+          poundsad: { ok: false, error } }
+        : { ...base, status: JOB_STATUS.ERROR, error };
     }
     await chrome.storage.session.set(failed);
   });
+}
+
+function isSendingPublished(job) {
+  return job.stage === JOB_STAGE.SEND && Boolean(job.file || job.files?.length);
 }
 
 /**

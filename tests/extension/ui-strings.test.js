@@ -36,3 +36,11 @@ test('messageFor falls back to the code, then to INTERNAL', () => {
 test('messageFor never shows the text of a programming error', () => {
   assert.equal(messageFor(new TypeError('job is undefined')), STR.errors[ERROR.INTERNAL]);
 });
+
+test('PoundSad has a label for its job detail and texts for the row', () => {
+  assert.equal(STR.detail.poundsad, 'PoundSad');
+  assert.equal(STR.job.sendToPoundSad, 'Invia a PoundSad');
+  assert.equal(STR.job.sentToPoundSad(1), 'Inviato a PoundSad');
+  assert.equal(STR.job.sentToPoundSad(2), '2 file inviati a PoundSad');
+  assert.equal(typeof STR.converter.poundsad, 'string');
+});

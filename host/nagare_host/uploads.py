@@ -100,6 +100,9 @@ def _decode(data: str, limit: int) -> bytes:
         chunk = base64.b64decode(data, validate=True)
     except ValueError:  # binascii.Error, or a non-ASCII string
         raise HostError(UPLOAD_INVALID, "Blocco non valido.") from None
+    # Only the canonical text: Python 3.11 accepts excess padding ("QUJD=") that 3.13 refuses.
+    if base64.b64encode(chunk).decode("ascii") != data:
+        raise HostError(UPLOAD_INVALID, "Blocco non valido.")
     if not 0 < len(chunk) <= limit:
         raise HostError(UPLOAD_INVALID, "Blocco di dimensione non valida.")
     return chunk

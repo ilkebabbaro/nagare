@@ -11,7 +11,7 @@ HEADER_END = "# SOFTWARE.\n"  # last line of the MIT notice we prepend
 # Updating the copy: replace everything below the header with the new upstream file, read the
 # diff, then add its hash here.
 UPSTREAM = {
-    "fa5453e4a4bbd157ba50c0378f88ddad2507d839a78332af71a6001a66c36751": "0.2.0",
+    "fa5453e4a4bbd157ba50c0378f88ddad2507d839a78332af71a6001a66c36751": "0.2.0",  # same in 0.2.1
 }
 
 

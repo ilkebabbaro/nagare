@@ -1,5 +1,7 @@
 # Nagare 流れ
 
+[![Test](https://github.com/ilkebabbaro/nagare/actions/workflows/ci.yml/badge.svg)](https://github.com/ilkebabbaro/nagare/actions/workflows/ci.yml)
+
 **Scarica video e audio da YouTube e Instagram con un clic, direttamente dal browser, e converti i
 tuoi file nei formati audio e video più comuni. Tutto in locale, senza server esterni.**
 
@@ -381,7 +383,18 @@ tools/       extension-id.py, build-dist.py e script di supporto
 docs/        architettura, protocollo e design: il contratto tra i moduli
 ```
 
-- Test del componente locale: `python3 -m unittest discover -s host/tests -t host` dalla radice.
+- Test, dalla radice del repository:
+  - componente locale: `python3 -m unittest discover -s host/tests -t host`;
+  - estensione: `deno test --no-check --allow-read tests/extension/` (i test usano `node:test`,
+    quindi va bene anche `node --test tests/extension/`);
+  - installer, in case finte e senza toccare la tua: `bash tests/install/test-installer.sh`
+    (serve `flatpak` per leggere i permessi finti).
+
+  A ogni push su `main` e a ogni pull request GitHub li esegue tutti
+  ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), insieme a shellcheck sugli script e al
+  test d'integrazione di PoundSad, che fa girare il vero server d'importazione di PoundSad contro
+  questo codice. `host/tests/test_poundsad_client.py` controlla che `poundsad_client.py` sia
+  identico a una versione pubblicata di PoundSad.
 - Dopo una modifica a `extension/` o a `host/` riesegui `bash install/install.sh`, che ne installa
   una copia, poi ricarica l'estensione dalla pagina delle estensioni. Per provare l'estensione senza
   reinstallare puoi anche caricare direttamente `extension/` del progetto (con un browser Flatpak

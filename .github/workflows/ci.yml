@@ -1,0 +1,89 @@
+# Every push to main and every pull request: the test suites of the host, the extension and the
+# installer, and PoundSad's own integration test against this checkout (docs/PROTOCOL.md, "PoundSad").
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    name: Componente locale (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]  # the oldest supported, and a recent one
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s host/tests -t host -v
+
+  extension:
+    name: Estensione
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      # The tests use node:test, which deno runs; the repository has no package.json.
+      - run: deno test --no-check --allow-read tests/extension/
+
+  installer:
+    name: Installer e pacchetti
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install flatpak and shellcheck
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends flatpak shellcheck
+      - name: Syntax
+        run: bash -n install/install.sh install/uninstall.sh install/common.sh tests/install/test-installer.sh
+      - name: shellcheck
+        run: shellcheck -S warning install/install.sh install/uninstall.sh install/common.sh tests/install/test-installer.sh
+      # Fake homes only; also checks that two builds of the bundles are byte-identical.
+      - name: Installer in fake homes
+        run: bash tests/install/test-installer.sh
+
+  poundsad:
+    name: Integrazione con PoundSad
+    runs-on: ubuntu-latest
+    env:
+      # A commit of LeoOme/PoundSad that has tests/test_nagare_integration.py; move it forward
+      # when PoundSad publishes a release that includes the test.
+      POUNDSAD_REF: e5de603427a276f972a46d0cad004e554c7da0fe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: nagare
+      - uses: actions/checkout@v4
+        with:
+          repository: LeoOme/PoundSad
+          ref: ${{ env.POUNDSAD_REF }}
+          path: poundsad
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Qt libraries for the offscreen platform
+        run: >
+          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends
+          libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libpulse0
+      - run: python -m pip install --disable-pip-version-check PySide6
+      # The test exits 2 when it is skipped, which fails this step as it should.
+      - name: PoundSad's test against this checkout
+        working-directory: poundsad
+        run: python tests/test_nagare_integration.py
+        env:
+          NAGARE_DIR: ${{ github.workspace }}/nagare

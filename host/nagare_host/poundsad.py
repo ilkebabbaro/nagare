@@ -10,7 +10,6 @@ import logging
 import os
 import re
 import shutil
-import socket
 import stat
 import tempfile
 import threading
@@ -205,16 +204,8 @@ def _wait_turn(job: _Job) -> bool:
 
 
 def _interrupt(client: PoundSadClient) -> None:
-    """Wakes up a send blocked on PoundSad's answer (run by the canceling thread).
-
-    The client has no API for it: its socket is shut down, which makes the read return at once.
-    """
-    sock = client._sock  # noqa: SLF001 - poundsad_client.py stays as upstream wrote it
-    if sock is not None:
-        try:
-            sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass  # already closed
+    """Wakes up a send blocked on PoundSad's answer (run by the canceling thread)."""
+    client.abort()
 
 
 def _canceled(sent: int) -> dict:

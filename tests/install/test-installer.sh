@@ -122,7 +122,10 @@ VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versi
 mkdir -p "$RUN/bundles"
 for b in opera firefox; do tar -xzf "$DIST/nagare-$VERSION-$b.tar.gz" -C "$RUN/bundles"; done
 OB=$RUN/bundles/nagare-$VERSION-opera; FB=$RUN/bundles/nagare-$VERSION-firefox
+# The LEGGIMI shows the folder literally, with its "~".
+# shellcheck disable=SC2088
 check "B LEGGIMI points at the fixed folder" has "$OB/LEGGIMI.md" "~/.local/share/nagare/extension"
+# shellcheck disable=SC2088
 check "B Firefox LEGGIMI" has "$FB/LEGGIMI.md" "~/.local/share/nagare/extension/manifest.json"
 
 H=$RUN/home-b

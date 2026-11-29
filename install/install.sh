@@ -15,7 +15,7 @@ source "$REPO_DIR/install/common.sh"
 
 YTDLP_RELEASE=https://github.com/yt-dlp/yt-dlp/releases/latest/download
 DENO_RELEASE=https://github.com/denoland/deno/releases/latest/download
-DENO_ARCHIVE=deno-x86_64-unknown-linux-gnu.zip
+DENO_ARCHIVE='deno-x86_64-unknown-linux-gnu.zip'
 
 BROWSER_REQUEST=
 TARGET=auto
@@ -454,7 +454,9 @@ write_manifests() { # HOST_PATH BROWSER FOLDER...
   host_manifest "$1" "$2" >"$manifest"
   shift 2
   for dir in "$@"; do
-    # A profile the browser has not created yet gets the mode the browser would give it.
+    # A profile the browser has not created yet gets the mode the browser would give it; only that
+    # deepest folder needs it, the ones above it (~/.config, ~/.var/app/...) already exist.
+    # shellcheck disable=SC2174
     mkdir -p -m 0700 "${dir%/*}"
     mkdir -p "$dir"
     install -m 0644 "$manifest" "$dir/$HOST_NAME.json"

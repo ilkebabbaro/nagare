@@ -62,7 +62,7 @@ jobs:
     env:
       # The latest PoundSad release; LeoOme announces new ones (LeoOme/PoundSad#2). The test is a
       # stable interface: run from PoundSad's root with NAGARE_DIR, exit 0 pass, 1 fail, 2 skipped.
-      POUNDSAD_REF: v0.2.1
+      POUNDSAD_REF: v0.3.0
       # The version PoundSad is tested and packaged with.
       PYSIDE6: "6.12.0"
     steps:

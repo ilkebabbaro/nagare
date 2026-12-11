@@ -12,6 +12,7 @@ HEADER_END = "# SOFTWARE.\n"  # last line of the MIT notice we prepend
 # diff, then add its hash here.
 UPSTREAM = {
     "fa5453e4a4bbd157ba50c0378f88ddad2507d839a78332af71a6001a66c36751": "0.2.0",  # same in 0.2.1 and 0.3.0
+    "d6964d3ea29f583c043b78ae4603c07cd471214deaed3cef46af8efca2ffa2c6": "0.4.0",
 }
 
 
